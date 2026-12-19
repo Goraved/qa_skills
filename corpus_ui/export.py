@@ -7,7 +7,10 @@ phone numbers when stored; this is still the raw layer of a third-party site: ke
 import csv
 import io
 import json
+import zipfile
 from datetime import UTC, date, datetime, timedelta
+
+from corpus_ui import stats
 
 SOURCES = ("dou", "djinni", "robota")
 _FORMULA = ("=", "+", "-", "@")
@@ -65,9 +68,8 @@ def listings(conn, rows, start, end, sources):
             "skill_count", "skills", "qa_like", "text_source", "analysed"]
     names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
     out = []
-    for r in rows:
-        if (end and r["first_seen"] >= end) or (start and r["last_seen"] < start) \
-                or (sources and r["source"] not in sources):
+    for r in stats.filter_period(rows, start, end):
+        if sources and r["source"] not in sources:
             continue
         sal = r["salary"] or (None, None)
         out.append((r["source"], r["id"], r["url"], r["title"], r["company"], r["group"], r["first_seen"], r["last_seen"],
@@ -155,3 +157,105 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None):
     if qa_keys is not None and keyed:
         rows = [r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys]
     return cols, rows
+
+
+# ------------------------------------------------- the tables shown on the analytics pages, one CSV each
+def _skills_table(rows):
+    t = stats.skill_table(rows)
+    cols = ["skill", "category", "groups", "pct_of_groups", *stats.SOURCES]
+    return cols, [(r["skill"], r["category"], r["groups"], r["pct"], *(r["by_source"].get(s, 0) for s in stats.SOURCES)) for r in t["rows"]]
+
+
+def _levels_table(rows):
+    t = stats.skills_by_level(rows, top=10**6)
+    cols = ["skill", "category", "pct_all", *(f"{name}_{k}" for name, _n in t["levels"] for k in ("groups", "pct"))]
+    return cols, [(r["skill"], r["category"], r["pct"], *(v for c in r["cells"] for v in (c["n"], c["pct"]))) for r in t["rows"]]
+
+
+def _stack_matrix(rows):
+    s = stats.stacks(rows)
+    return (["framework", "groups_with_automation", *s["languages"]],
+            [(m["framework"], m["total"], *m["cells"]) for m in s["matrix"]])
+
+
+def _skill_pairs(rows):
+    return ["pair", "groups", "pct_of_groups"], [(p["pair"], p["n"], p["pct"]) for p in stats.stacks(rows)["pairs"]]
+
+
+def _ai_levels(rows):
+    a = stats.ai(rows)
+    return ["level", "groups", "pct_with_ai"], [(x["level"], x["n"], x["pct"]) for x in a["levels"]]
+
+
+def _companies_table(rows):
+    return (["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views"],
+            [(c["company"], c["groups"], c["listings"], c["sources"], c["domain"], c["levels"], c["top"], c["views"])
+             for c in stats.companies(rows, 10**6)])
+
+
+def _competition_table(rows):
+    c = stats.competition(rows)
+    out = [("all", "all", *(c["all"][k] for k in ("n", "views", "applications", "per100")))] if c["all"] else []
+    for dim in ("by_level", "by_format", "by_domain"):
+        out += [(dim[3:], x["name"], x["n"], x["views"], x["applications"], x["per100"]) for x in c[dim]]
+    return ["dimension", "name", "listings", "median_views", "median_applications_30d", "applications_per_100_views"], out
+
+
+def _market_table(rows):
+    m = stats.market(rows)
+    out = []
+    for dim in ("levels", "roles", "companies", "work_format", "domain", "experience", "english"):
+        out += [(dim, x["name"], x["n"], x["pct"]) for x in m[dim]]
+    return ["dimension", "name", "count", "pct"], out
+
+
+def _quality_table(rows):
+    q = stats.quality(rows)
+    return (["source", "listings", "pct_company", "pct_level", "pct_salary", "pct_skills", "avg_skills", "first_seen", "last_seen"],
+            [(s["source"], s["n"], s["company"], s["level"], s["salary"], s["skills"], s["avg_skills"], s["first_seen"], s["last_seen"])
+             for s in q["per_source"]])
+
+
+def _insights_table(rows):
+    return (["key", "value", "label", "text", "numerator", "denominator", "caveat"],
+            [(i["key"], i["value"], i["label"], i["text"], i["n"], i["of"], i["caveat"]) for i in stats.insights(rows)])
+
+
+TABLES = {"insights": _insights_table, "skills": _skills_table, "levels": _levels_table, "stack_matrix": _stack_matrix,
+          "skill_pairs": _skill_pairs, "ai_levels": _ai_levels, "companies": _companies_table,
+          "competition": _competition_table, "market": _market_table, "quality": _quality_table}
+
+
+def table_csv(name, rows):
+    return to_csv(*TABLES[name](rows))
+
+
+def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
+    """Everything for the period in one zip: the six raw datasets, the analytics tables and a README."""
+    scoped = [r for r in stats.filter_period(corpus_rows, start, end) if (not sources or r["source"] in sources)
+              and (qa_keys is None or (r["source"], r["id"]) in qa_keys)]
+    out, counts = io.BytesIO(), {}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in DATASETS:
+            cols, rows = dataset(conn, name, corpus_rows, start, end, sources, qa_keys)
+            counts[f"raw/{name}.csv"] = len(rows)
+            z.writestr(f"raw/{name}.csv", to_csv(cols, rows))
+        for name, build in TABLES.items():
+            cols, rows = build(scoped)
+            counts[f"analytics/{name}.csv"] = len(rows)
+            z.writestr(f"analytics/{name}.csv", to_csv(cols, rows))
+        z.writestr("README.txt", readme(meta, counts))
+    return out.getvalue()
+
+
+def readme(meta, counts):
+    lines = ["QA SKILLS: вивантаження даних", f"Сформовано: {meta['generated']}", f"Період (UTC): {meta['period']}",
+             f"Вибірка: {meta['scope']}; джерела: {meta['sources']}", f"Словник навичок: {meta['dict']}; дедуплікація: {meta['dedup']}", "",
+             "raw/ — сирі набори з бази (оголошення, навички з доказами, тексти, метрики, групи дедуплікації, покриття збору).",
+             "analytics/ — таблиці зі сторінок сайту за той самий період і вибірку.", "",
+             "Примітки:", "- Оголошення «в періоді» — активні: вперше побачені до кінця періоду й востаннє після його початку.",
+             "- Перегляди й відгуки — останні значення, а не значення за період. Відгуки Djinni «за 30 днів» і «за весь час» різні величини.",
+             "- Група дедуплікації — одна канонічна вакансія між джерелами; правила консервативні.",
+             "- Навички знайдено словником без LLM; частка згадок у тексті не дорівнює доведеній вимозі.",
+             "- Сирі тексти очищено від email і телефонів, але це чужий контент: для власного аналізу.", "", "Рядків у файлах:"]
+    return "\n".join(lines + [f"  {k}: {v}" for k, v in counts.items()]) + "\n"

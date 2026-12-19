@@ -1,11 +1,23 @@
-{% extends "base.html" %}{% block title %}Навички{% endblock %}{% block body %}
-<h1>Навички</h1>
-<p class="mut">Частка груп (канонічних вакансій), де навичку знайдено в тексті. Груп у вибірці: <b>{{ t.total }}</b>. Словник без LLM; доказ — на сторінці навички.</p>
-<form class="f" method="get"><input type="hidden" name="scope" value="{{ scope }}">
-<select name="cat" onchange="this.form.submit()"><option value="">усі категорії</option>
-{% for c in t.categories %}<option {{ 'selected' if c==cat }}>{{ c }}</option>{% endfor %}</select></form>
-<div class="card"><table><tr><th>навичка</th><th>категорія</th><th class="n">груп</th><th class="n">%</th><th></th><th>dou / djinni / robota</th></tr>
-{% for r in t.rows[:150] %}<tr><td><a href="/skills/{{ r.skill|urlencode }}?scope={{ scope }}">{{ r.skill }}</a></td><td><span class="tag">{{ r.category }}</span></td>
-<td class="n">{{ r.groups }}</td><td class="n">{{ r.pct }}</td><td><div class="track"><div class="bar" style="width:{{ r.pct }}%"></div></div></td>
-<td class="mut">{{ r.by_source.get('dou',0) }} / {{ r.by_source.get('djinni',0) }} / {{ r.by_source.get('robota',0) }}</td></tr>{% endfor %}</table></div>
+{% extends "base.html" %}{% from "_m.html" import csv, empty_note with context %}
+{% block title %}Навички{% endblock %}
+{% block head %}<h1>Навички</h1><p class="lede">Частка вакансій (груп), де навичку знайдено в тексті. Вакансій у вибірці: {{ t.total }}.</p>{% endblock %}
+{% block actions %}{{ csv('skills') }}{% endblock %}
+{% block body %}
+<div class="toolbar">
+ <form method="get" action="/skills" class="grp" style="display:flex;gap:var(--s3);align-items:flex-end;flex-wrap:wrap">
+  <input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="from" value="{{ from_ }}"><input type="hidden" name="to" value="{{ to_ }}">
+  <div><label class="small mut" for="cat">Категорія</label><br><select id="cat" name="cat"><option value="">усі категорії</option>
+   {% for c in t.categories %}<option {{ 'selected' if c == cat }}>{{ c }}</option>{% endfor %}</select></div>
+  <button class="btn">Показати</button></form>
+ <div><label class="small mut" for="q">Пошук у таблиці</label><br><input id="q" type="search" data-filter="skills-t" placeholder="наприклад, Playwright"></div>
+ <p class="small mut" id="skills-t-count" aria-live="polite" style="margin:0"></p>
+</div>
+{{ empty_note(t.rows) }}
+{% if t.rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Таблиця навичок"><table class="sortable" id="skills-t">
+ <caption>Клікніть заголовок, щоб відсортувати. Колонки джерел — кількість оголошень із навичкою.</caption>
+ <thead><tr><th scope="col">Навичка</th><th scope="col">Категорія</th><th scope="col" class="n">Вакансій</th><th scope="col" class="n">Частка, %</th><th scope="col" data-nosort>Шкала</th>
+  <th scope="col" class="n">dou</th><th scope="col" class="n">djinni</th><th scope="col" class="n">robota</th></tr></thead>
+ <tbody>{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill|urlencode }}{{ qs() }}">{{ r.skill }}</a></td><td><span class="tag">{{ r.category }}</span></td>
+  <td class="n">{{ r.groups }}</td><td class="n" data-v="{{ r.pct }}">{{ r.pct|uk }}</td><td><span class="mini" aria-hidden="true"><i style="width:{{ r.pct }}%"></i></span></td>
+  <td class="n mut">{{ r.by_source.get('dou', 0) }}</td><td class="n mut">{{ r.by_source.get('djinni', 0) }}</td><td class="n mut">{{ r.by_source.get('robota', 0) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock %}

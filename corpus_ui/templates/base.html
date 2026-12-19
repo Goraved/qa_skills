@@ -1,30 +1,44 @@
 <!DOCTYPE html>
-<html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QA SKILLS · {% block title %}{% endblock %}</title>
-<style>
-:root{--bg:#12151b;--card:#1b2029;--line:#2a3140;--tx:#e6e9ef;--mut:#8b94a7;--ac:#5eb6ff;--ok:#4cc38a;--warn:#f0b45a;--bad:#f06a6a}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,Segoe UI,Raleway,sans-serif}
-a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
-header{display:flex;gap:22px;align-items:center;padding:14px 28px;border-bottom:1px solid var(--line);background:#0f1217;position:sticky;top:0}
-header b{letter-spacing:.08em}header nav a{color:var(--mut)}header nav a.on{color:var(--tx);border-bottom:2px solid var(--ac)}
-header .sp{flex:1}main{max-width:1180px;margin:0 auto;padding:24px 28px 60px}
-h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px}.mut{color:var(--mut)}.small{font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--mut);font-weight:500;font-size:13px}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.bar{height:8px;border-radius:4px;background:var(--ac);min-width:2px}.track{width:120px;background:#2a3140;border-radius:4px}
-.kpi{display:flex;gap:14px;flex-wrap:wrap}.kpi div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-width:140px}
-.kpi b{font-size:26px;display:block}.tag{display:inline-block;padding:1px 8px;border-radius:10px;background:#2a3140;font-size:12px;color:var(--mut)}
-.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}
-mark{background:#3a4a2a;color:#d6f5b0;padding:0 2px;border-radius:2px}
-form.f{display:flex;gap:10px;margin:10px 0 16px;flex-wrap:wrap}input,select{background:#0f1217;border:1px solid var(--line);color:var(--tx);padding:6px 10px;border-radius:6px}
-</style></head><body>
-<header><b>QA SKILLS</b>
-<nav>{% for href,label in [('/','Огляд'),('/skills','Навички'),('/market','Ринок'),('/levels','Рівні'),('/stacks','Стеки'),('/ai','AI'),('/companies','Компанії'),('/competition','Конкуренція'),('/quality','Якість'),('/vacancies','Вакансії'),('/export','Експорт')] %}
-<a href="{{ href }}?scope={{ scope }}" class="{{ 'on' if path==href or (href!='/' and path.startswith(href)) }}">{{ label }}</a> &nbsp;{% endfor %}</nav>
-<span class="sp"></span>
-<span class="small mut">вибірка:
- <a href="{{ path }}?scope=qa" class="{{ '' if scope=='all' else 'on' }}">QA-подібні</a> ·
- <a href="{{ path }}?scope=all" class="{{ 'on' if scope=='all' }}">усі</a></span></header>
-<main>{% block body %}{% endblock %}</main></body></html>
+<html lang="uk">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · QA SKILLS</title>
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+<script src="{{ url_for('static', filename='ui.js') }}" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Перейти до змісту</a>
+{% set groups = [
+ ('Огляд', [('/', 'Головне')]),
+ ('Ринок', [('/skills', 'Навички'), ('/levels', 'Рівні'), ('/stacks', 'Стеки автоматизації'), ('/ai', 'AI'), ('/companies', 'Компанії'),
+            ('/competition', 'Конкуренція'), ('/salaries', 'Зарплати'), ('/market', 'Інші розрізи')]),
+ ('Дані', [('/vacancies', 'Вакансії'), ('/quality', 'Якість даних'), ('/export', 'Експорт'), ('/report', 'Звіт PDF')])] %}
+<div class="app">
+<aside class="side" id="side">
+ <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small></div>
+ <button type="button" class="btn small" id="menu" aria-expanded="false" aria-controls="nav">Розділи</button>
+ <nav id="nav" aria-label="Розділи">
+ {% for title, items in groups %}<h2 class="nav-h">{{ title }}</h2><ul>
+  {% for href, label in items %}<li><a href="{{ href }}{{ qs() }}"{% if path == href or (href != '/' and path.startswith(href)) %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}
+ </ul>{% endfor %}
+ </nav>
+ <div class="side-foot"><button type="button" class="btn small" id="theme">Тема</button></div>
+</aside>
+<main id="main" tabindex="-1">
+ <header class="page-head"><div>{% block head %}{% endblock %}</div><div>{% block actions %}{% endblock %}</div></header>
+ {% block filters %}
+ <form class="filters" method="get" action="{{ path }}" aria-label="Вибірка й період">
+  {% for k, v in request.args.items(multi=True) if k not in ('scope', 'from', 'to') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <fieldset><legend>Вибірка</legend><div class="grp">
+   <label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
+   <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
+  <div class="grp"><div><label for="f-from">Активні від</label><input id="f-from" type="date" name="from" value="{{ from_ }}"></div>
+   <div><label for="f-to">до (включно)</label><input id="f-to" type="date" name="to" value="{{ to_ }}"></div>
+   <button class="btn primary">Застосувати</button>{% if from_ or to_ or scope == 'all' %}<a class="btn" href="{{ path }}">Скинути</a>{% endif %}</div>
+ </form>
+ {% endblock %}
+ {% block body %}{% endblock %}
+</main>
+</div>
+</body></html>

@@ -1,0 +1,16 @@
+{# bars: items are dicts with name, n, pct and optionally href; `total` is the denominator shown in the tooltip #}
+{% macro bars(id, items, total=None, unit='груп') %}
+{%- set mx_n = (items|map(attribute='n')|max) or 1 -%}{%- set mx_p = (items|map(attribute='pct')|max) or 1 -%}
+{% if not items %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
+<div data-barbox>
+ <div class="seg small" role="group" aria-label="Що показувати"><button type="button" data-set-mode="pct" aria-pressed="true">Частка</button><button type="button" data-set-mode="n" aria-pressed="false">Кількість</button></div>
+ <ol class="bars" id="{{ id }}" data-mode="pct">
+ {% for i in items %}<li data-tip="{{ i.name }}: {{ i.n }}{% if total %} з {{ total }}{% endif %} {{ unit }} ({{ i.pct|uk }}%)">
+  <span class="lbl">{% if i.href %}<a href="{{ i.href }}">{{ i.name }}</a>{% else %}{{ i.name }}{% endif %}</span>
+  <span class="trk" aria-hidden="true"><i style="--wn:{{ (100 * i.n / mx_n)|round(1) }};--wp:{{ (100 * i.pct / mx_p)|round(1) }}"></i></span>
+  <span class="val"><b class="vn">{{ i.n }}</b><b class="vp">{{ i.pct|uk }}%</b></span></li>{% endfor %}
+ </ol>
+</div>{% endif %}
+{% endmacro %}
+{% macro csv(name, label='Завантажити CSV') %}<a class="btn small" href="/table/{{ name }}.csv{{ qs() }}" download>{{ label }}</a>{% endmacro %}
+{% macro empty_note(rows) %}{% if not rows %}<p class="empty">Немає даних за вибрані фільтри. Змініть період або вибірку.</p>{% endif %}{% endmacro %}

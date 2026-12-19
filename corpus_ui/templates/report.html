@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block title %}Звіт PDF{% endblock %}
+{% block filters %}{% endblock %}
+{% block head %}<h1>Звіт PDF</h1><p class="lede">Уся аналітика за вибраний період в одному документі: головне, навички, рівні, стеки, AI, компанії, конкуренція, зарплати, якість даних і методологія.</p>{% endblock %}
+{% block body %}
+<form class="filters" method="get" action="/report" aria-label="Параметри звіту">
+ <div class="grp"><div><label for="r-from">Активні від</label><input id="r-from" type="date" name="from" value="{{ from_ }}"></div>
+  <div><label for="r-to">до (включно)</label><input id="r-to" type="date" name="to" value="{{ to_ }}"></div></div>
+ <fieldset><legend>Джерела (без вибору — усі)</legend><div class="grp">{% for s in sources %}<label><input type="checkbox" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}> {{ s }}</label>{% endfor %}</div></fieldset>
+ <fieldset><legend>Вибірка</legend><div class="grp"><label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
+  <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
+ <button class="btn">Оновити підрахунок</button></form>
+<div class="panel"><p style="margin:0 0 var(--s3)">Період: <b>{{ period }}</b>. У звіт потрапить <b>{{ n }}</b> оголошень, <b>{{ groups }}</b> вакансій після дедуплікації.</p>
+{% if n %}<a class="btn primary" href="/report.pdf?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{% for s in chosen %}&source={{ s }}{% endfor %}" download>Сформувати й завантажити PDF</a>
+{% else %}<p class="empty" style="margin:0">За цей період немає оголошень. Змініть період або вибірку.</p>{% endif %}</div>
+<h2>Що буде у звіті</h2>
+<ol><li>Головне про ринок: ранжовані висновки з числом і знаменником. Висновок не показується, якщо вибірка замала.</li>
+<li>Навички, навички за рівнем, стеки автоматизації, AI.</li><li>Компанії, конкуренція на Djinni, зарплати у вакансіях.</li><li>Якість даних, покриття збору, методологія й обмеження.</li></ol>
+<p class="small mut">Перегляди й відгуки у звіті — останні значення, а не значення за період. Звіт формується локально з бази, нічого не надсилається назовні.</p>
+{% endblock %}

@@ -244,3 +244,158 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
     assert client.get("/export/passwords.csv").status_code == 404
     page = client.get("/export?" + everything)
     assert page.status_code == 200 and "Оголошення".encode() in page.data
+
+
+# ------------------------------------------------------------------ period, insights, design tokens, new routes
+import re
+from datetime import UTC, timedelta
+from pathlib import Path
+
+D = datetime(2026, 12, 19, 12, 0)
+
+
+def test_filter_period_uses_the_active_interval_not_just_first_seen():
+    rows = [row("dou", "old", "g1", first_seen=D - timedelta(days=30), last_seen=D - timedelta(days=20)),
+            row("dou", "long", "g2", first_seen=D - timedelta(days=30), last_seen=D),
+            row("dou", "new", "g3", first_seen=D, last_seen=D, ),
+            row("dou", "aware", "g4", first_seen=D.replace(tzinfo=UTC), last_seen=D.replace(tzinfo=UTC))]
+    ids = lambda s, e: sorted(r["id"] for r in stats.filter_period(rows, s, e))
+    day = lambda n: datetime(2026, 12, 19, tzinfo=UTC) + timedelta(days=n)
+    assert ids(None, None) == ["aware", "long", "new", "old"]
+    assert ids(day(0), day(1)) == ["aware", "long", "new"]                    # `old` ended earlier, `long` is still active
+    assert ids(day(-25), day(-24)) == ["long", "old"]                         # an interval with no new first_seen still counts
+    assert ids(day(1), None) == [] and ids(None, day(-40)) == []
+
+
+def _market(n, **kw):
+    return [row("dou", str(i), f"g{i}", skills={"Test automation": ("practice", "requirements", "e"), **kw.get("sk", {})},
+                levels=kw.get("levels", [])) for i in range(n)]
+
+
+def test_insights_are_suppressed_when_the_sample_is_too_small():
+    assert stats.insights(_market(stats.MIN_GROUPS - 1)) == []
+    found = {f["key"]: f for f in stats.insights(_market(stats.MIN_GROUPS))}
+    assert found["automation"]["n"] == found["automation"]["of"] == stats.MIN_GROUPS and found["automation"]["value"] == "100.0%"
+    assert "level_gap" not in found and "remote" not in found                  # no levels, no Djinni metrics
+    assert found["salary"]["n"] == 0 and "рано" in found["salary"]["text"]    # missing salaries are reported as a coverage gap, not hidden
+
+
+def test_insights_level_gap_needs_enough_groups_per_level():
+    ai = {"Claude": ("ai", "requirements", "e")}
+    senior = [row("dou", f"s{i}", f"s{i}", levels=[3], skills={"Test automation": ("p", "requirements", "e"), **ai}) for i in range(3)]
+    junior = [row("dou", f"j{i}", f"j{i}", levels=[1], skills={"Test automation": ("p", "requirements", "e")}) for i in range(3)]
+    keys = {f["key"] for f in stats.insights(_market(40) + senior + junior)}
+    assert "level_gap" not in keys                                              # 3 groups per level is below MIN_LEVEL_N
+
+
+def test_timeline_has_one_point_per_utc_day_and_survives_naive_and_aware_times():
+    rows = [row("dou", "a", "g1", first_seen=D, last_seen=D + timedelta(days=2)),
+            row("dou", "b", "g2", first_seen=(D + timedelta(days=1)).replace(tzinfo=UTC), last_seen=D + timedelta(days=1))]
+    t = stats.timeline(rows)
+    assert t["days"] == ["2026-12-19", "2026-12-20", "2026-12-21"] and t["first"] == [1, 1, 0] and t["active"] == [1, 2, 1]
+    assert stats.timeline([]) == {"days": [], "first": [], "active": []}
+
+
+def _lum(hex_):
+    c = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _ratio(a, b):
+    hi, lo = sorted((_lum(a), _lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_design_tokens_meet_wcag_aa_contrast_in_both_themes():
+    css = Path("corpus_ui/static/ui.css").read_text(encoding="utf-8")
+    tokens = {n: m for n, *m in re.findall(r"--([a-z-]+):light-dark\((#[0-9a-f]{6}),(#[0-9a-f]{6})\)", css)}
+    for theme in (0, 1):
+        t = {n: v[theme] for n, v in tokens.items()}
+        for fg in ("ink", "mut", "acc", "hot", "ok", "warn"):
+            for bg in ("bg", "surface"):
+                assert _ratio(t[fg], t[bg]) >= 4.5, (theme, fg, bg, _ratio(t[fg], t[bg]))
+        assert _ratio(t["on-acc"], t["acc"]) >= 4.5, (theme, "button text")
+        assert _ratio(t["line-strong"], t["bg"]) >= 3, (theme, "control borders")
+
+
+def _client(conn, tmp_path, monkeypatch, extra_rows=()):
+    from collector import db, skills
+    from corpus_ui import app as ui
+
+    stored(conn)
+    skills.analyze(conn, small_dictionary(tmp_path, "word5"))
+    facts = dedup.load_facts(conn)
+    members, decisions, _ = dedup.build(facts, set(), set())
+    dedup.save(conn, facts, members, decisions)
+    path = conn.execute("show search_path").fetchone()[0].split(",")[0].strip()
+    url = os.environ["TEST_DATABASE_URL"]
+    monkeypatch.setattr(ui, "connect", lambda: db.connect(url, options=f"-c search_path={path}"))
+    loaded = data.load(conn)
+    loaded["rows"] = loaded["rows"] + list(extra_rows)
+    monkeypatch.setattr(ui, "_cache", {"at": time.time(), "value": loaded})
+    return ui.app.test_client()
+
+
+def test_skill_names_with_a_slash_resolve_and_links_encode_them(conn, tmp_path, monkeypatch):
+    extra = row("dou", "slash", "gs", skills={"CI/CD": ("devops", "requirements", "uses CI/CD")})
+    client = _client(conn, tmp_path, monkeypatch, [extra])
+    assert client.get("/skills/CI/CD?scope=all").status_code == 200
+    assert client.get("/skills/CI%2FCD?scope=all").status_code == 200
+    assert b'href="/skills/CI/CD' in client.get("/skills?scope=all").data or b'href="/skills/CI%2FCD' in client.get("/skills?scope=all").data
+
+
+def test_period_and_scope_are_carried_in_navigation_and_bad_dates_are_rejected(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    html = client.get("/?scope=all&from=2000-01-01&to=2999-12-31").data.decode()
+    assert 'href="/levels?scope=all&amp;from=2000-01-01&amp;to=2999-12-31"' in html
+    assert client.get("/?from=nope").status_code == 400
+    assert client.get("/?from=2026-12-31&to=2026-01-01").status_code == 400
+    empty = client.get("/?scope=all&from=2000-01-01&to=2000-01-02")
+    assert empty.status_code == 200 and "Немає оголошень".encode() in empty.data
+
+
+def test_every_new_page_and_table_csv_renders(conn, tmp_path, monkeypatch):
+    from corpus_ui import export
+
+    client = _client(conn, tmp_path, monkeypatch)
+    for url in ["/salaries", "/report", "/export?from=2000-01-01&to=2999-12-31", "/salaries?scope=all&from=2000-01-01&to=2000-01-02"]:
+        assert client.get(url).status_code == 200, url
+    for name in export.TABLES:
+        resp = client.get(f"/table/{name}.csv?scope=all")
+        assert resp.status_code == 200 and resp.mimetype == "text/csv", name
+        assert resp.data.startswith(b"\xef\xbb\xbf"), name                  # BOM so Excel reads Ukrainian
+    assert client.get("/table/passwords.csv").status_code == 404
+
+
+def test_zip_bundle_has_every_dataset_and_table_plus_a_readme(conn, tmp_path, monkeypatch):
+    import zipfile
+
+    from corpus_ui import export
+
+    client = _client(conn, tmp_path, monkeypatch)
+    resp = client.get("/export/all.zip?from=2000-01-01&to=2999-12-31&scope=all")
+    assert resp.status_code == 200 and resp.mimetype == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(resp.data))
+    names = set(z.namelist())
+    assert {f"raw/{n}.csv" for n in export.DATASETS} <= names and {f"analytics/{n}.csv" for n in export.TABLES} <= names
+    readme = z.read("README.txt").decode()
+    assert "2000-01-01" in readme or "весь час" in readme or "01.01.2000" in readme
+    assert client.get("/export/all.zip?from=nope").status_code == 400
+
+
+def test_pdf_report_is_a_pdf_neutral_and_handles_empty_periods(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    full = client.get("/report.pdf?scope=all&from=2000-01-01&to=2999-12-31")
+    assert full.status_code == 200 and full.mimetype == "application/pdf" and full.data.startswith(b"%PDF")
+    assert full.headers["Content-Disposition"].startswith('attachment; filename="qa_skills_report_')
+    empty = client.get("/report.pdf?scope=all&from=2000-01-01&to=2000-01-02")
+    assert empty.status_code == 200 and empty.data.startswith(b"%PDF")        # no crash on an empty period
+    assert client.get("/report.pdf?from=nope").status_code == 400
+
+
+def test_exports_never_contain_recruiter_contacts(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    everything = "from=2000-01-01&to=2999-12-31&scope=all"
+    blob = b"".join(client.get(f"/export/{n}.csv?{everything}").data for n in ("listings", "skills", "groups", "observations"))
+    assert not re.search(rb"[\w.+-]+@[\w-]+\.[\w.]+", blob), "email-like text leaked into an export"

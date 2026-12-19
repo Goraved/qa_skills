@@ -1,17 +1,23 @@
-{% extends "base.html" %}{% block title %}Експорт{% endblock %}{% block body %}
-<h1>Експорт даних у CSV</h1>
-<p class="mut">Сирі дані з бази за період (UTC, дата «до» включно). Файли в UTF-8 з BOM, тож Excel читає українські літери. Текст, що починається з
-<code>= + - @</code>, отримує ведучий апостроф, щоб таблиця не виконала його як формулу. Сирі тексти стосуються сторонніх сайтів: з них видалено
-email і телефони, але зберігай їх лише для власного аналізу.</p>
-<form class="f" method="get" action="/export">
- <label>від <input type="date" name="from" value="{{ frm }}"></label> <label>до <input type="date" name="to" value="{{ to }}"></label>
- {% for s in sources %}<label><input type="checkbox" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}> {{ s }}</label>{% endfor %}
- <label><input type="radio" name="scope" value="qa" {{ '' if scope=='all' else 'checked' }}> QA-подібні</label>
- <label><input type="radio" name="scope" value="all" {{ 'checked' if scope=='all' }}> усі</label>
- <button>порахувати рядки</button></form>
-<p class="small mut">Без джерел = усі джерела. Без дат = увесь час. Оголошення «в періоді» — ті, що були активні: вперше побачені до кінця періоду й востаннє після його початку.</p>
-<div class="card"><table><tr><th>набір</th><th>що всередині</th><th class="n">рядків</th><th></th></tr>
-{% for name,(title,desc,_sql) in datasets.items() %}<tr><td><b>{{ title }}</b><div class="small mut">{{ name }}.csv</div></td><td class="small">{{ desc }}</td>
-<td class="n">{{ counts.get(name, '—') }}</td>
-<td><a href="/export/{{ name }}.csv?from={{ frm }}&to={{ to }}&scope={{ scope }}{% for s in chosen %}&source={{ s }}{% endfor %}">завантажити</a></td></tr>{% endfor %}</table></div>
+{% extends "base.html" %}{% block title %}Експорт{% endblock %}
+{% block filters %}{% endblock %}
+{% block head %}<h1>Експорт даних</h1><p class="lede">Усе, що є в базі, за вибраний період: сирі набори, таблиці зі сторінок і готовий архів. Файли в UTF-8 з BOM, тож Excel читає українські літери.</p>{% endblock %}
+{% block body %}
+<form class="filters" method="get" action="/export" aria-label="Параметри вивантаження">
+ <div class="grp"><div><label for="e-from">Активні від</label><input id="e-from" type="date" name="from" value="{{ from_ }}"></div>
+  <div><label for="e-to">до (включно)</label><input id="e-to" type="date" name="to" value="{{ to_ }}"></div></div>
+ <fieldset><legend>Джерела (без вибору — усі)</legend><div class="grp">{% for s in sources %}<label><input type="checkbox" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}> {{ s }}</label>{% endfor %}</div></fieldset>
+ <fieldset><legend>Вибірка</legend><div class="grp"><label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
+  <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
+ <button class="btn primary">Порахувати рядки</button></form>
+{% set tail %}?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{% for s in chosen %}&source={{ s }}{% endfor %}{% endset %}
+<div class="panel" style="margin-bottom:var(--s5)"><div class="panel-head"><div><h3>Усе за період одним архівом</h3><p class="small mut" style="margin:0">Шість сирих наборів, десять аналітичних таблиць і README з описом полів і обмежень.</p></div>
+ <a class="btn primary" href="/export/all.zip{{ tail }}" download>Завантажити ZIP</a></div></div>
+<h2 style="margin-top:var(--s5)">Сирі набори</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Сирі набори"><table><thead><tr><th scope="col">Набір</th><th scope="col">Що всередині</th><th scope="col" class="n">Рядків</th><th scope="col" data-nosort></th></tr></thead>
+<tbody>{% for name, (title, desc, _sql) in datasets.items() %}<tr><td><b>{{ title }}</b><div class="small mut mono">{{ name }}.csv</div></td><td class="small">{{ desc }}</td><td class="n">{{ counts.get(name, '—') }}</td>
+<td><a class="btn small" href="/export/{{ name }}.csv{{ tail }}" download>CSV</a></td></tr>{% endfor %}</tbody></table></div>
+<p class="small mut">Сирі тексти очищено від email і телефонів, але це чужий контент: тримайте його для власного аналізу.</p>
+<h2>Таблиці зі сторінок</h2>
+<p class="small mut">Ті самі числа, що на сторінках, за вибраний період і вибірку. Кнопка «CSV» є також на самих сторінках.</p>
+<ul>{% for t in tables %}<li><a href="/table/{{ t }}.csv{{ tail }}" download>{{ t }}.csv</a></li>{% endfor %}</ul>
 {% endblock %}

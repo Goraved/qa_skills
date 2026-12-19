@@ -1,7 +1,19 @@
-{% extends "base.html" %}{% block title %}Рівні{% endblock %}{% block body %}
-<h1>Навички за рівнем</h1><p class="mut">Частка груп, де згадано навичку, у розрізі рівня з назви. Груп усього {{ t.total }}, без рівня в назві {{ t.unlabelled }}: ці групи в колонках рівнів не враховані, тож колонки не підсумовуються.</p>
-<div class="card"><table><tr><th>навичка</th><th class="n">усі</th>{% for lv,n in t.levels %}<th class="n">{{ lv }}<div class="small">n={{ n }}</div></th>{% endfor %}</tr>
-{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill }}?scope={{ scope }}">{{ r.skill }}</a> <span class="tag">{{ r.category }}</span></td><td class="n">{{ r.pct }}%</td>
-{% for c in r.cells %}<td class="n {{ 'mut' if t.levels[loop.index0][1] < 8 }}">{{ c.pct }}%<div class="small mut">{{ c.n }}</div></td>{% endfor %}</tr>{% endfor %}</table>
-<p class="small mut">Сірі колонки: менше 8 груп, відсотки там ненадійні.</p></div>
-{% endblock %}
+{% extends "base.html" %}{% from "_m.html" import csv, empty_note with context %}
+{% block title %}Навички за рівнем{% endblock %}
+{% block head %}<h1>Навички за рівнем</h1><p class="lede">Частка вакансій певного рівня, де згадано навичку. Рівень береться з назви: {{ t.total - t.unlabelled }} із {{ t.total }} вакансій його вказують.</p>{% endblock %}
+{% block actions %}{{ csv('levels') }}{% endblock %}
+{% block body %}
+{{ empty_note(t.rows) }}
+{% if t.rows %}
+<section class="panel" id="cmp" aria-labelledby="h-cmp"><h3 id="h-cmp">Порівняти навички</h3>
+ <p class="small mut">Оберіть до чотирьох навичок: побачите, як частка змінюється з рівнем. Рівні з n&nbsp;&lt;&nbsp;8 ненадійні.</p>
+ <div class="chips" role="group" aria-label="Навички для порівняння">{% for r in top %}<button type="button" data-skill="{{ r.skill }}" aria-pressed="{{ 'true' if loop.index <= 3 else 'false' }}">{{ r.skill }}</button>{% endfor %}</div>
+ <div id="cmp-out" aria-live="polite"></div><script type="application/json" id="cmp-data">{{ cmp_json|safe }}</script></section>
+<h2>Усі навички за рівнем</h2>
+<div class="toolbar"><div><label class="small mut" for="q">Пошук у таблиці</label><br><input id="q" type="search" data-filter="lv-t"></div><p class="small mut" id="lv-t-count" aria-live="polite"></p></div>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Таблиця навичок за рівнем"><table class="sortable" id="lv-t">
+ <caption>Колір клітинки — частка. Колонки рівнів не підсумовуються: вакансії без рівня в назві в них не враховані.</caption>
+ <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Усі</th>{% for lv, n in t.levels %}<th scope="col" class="n">{{ lv }}<br><span class="mut" style="font-weight:400">n={{ n }}</span></th>{% endfor %}</tr></thead>
+ <tbody>{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill|urlencode }}{{ qs() }}">{{ r.skill }}</a> <span class="tag">{{ r.category }}</span></td><td class="n" data-v="{{ r.pct }}">{{ r.pct|uk }}%</td>
+ {% for c in r.cells %}<td class="n heat{{ ' mut' if t.levels[loop.index0][1] < 8 }}" style="--v:{{ c.pct }}" data-v="{{ c.pct }}" title="{{ c.n }} вакансій">{{ c.pct|uk }}%</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% endif %}{% endblock %}

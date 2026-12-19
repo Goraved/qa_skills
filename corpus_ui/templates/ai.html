@@ -1,9 +1,16 @@
-{% extends "base.html" %}{% block title %}AI{% endblock %}{% block body %}
-<h1>AI у вакансіях</h1><p class="mut">Групи, де є інструменти AI чи тестування AI: <b>{{ a.uses }}</b> із {{ a.total }} ({{ a.uses_pct }}%). Лише слово «AI» без інструментів: {{ a.mention_pct }}%.</p>
+{% extends "base.html" %}{% from "_m.html" import bars, csv with context %}
+{% block title %}AI у вакансіях{% endblock %}
+{% block head %}<h1>AI у вакансіях</h1><p class="lede">AI-інструменти чи тестування AI згадано в <b>{{ a.uses }}</b> із {{ a.total }} вакансій ({{ a.uses_pct|uk }}%). Лише слово «AI» без інструментів — {{ a.mention_pct|uk }}%.</p>{% endblock %}
+{% block actions %}{{ csv('ai_levels') }}{% endblock %}
+{% block body %}
+{% if not a.total %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
 <div class="grid">
-<div class="card"><h2 style="margin-top:0">За рівнем (групи)</h2><table>{% for r in a.levels %}<tr><td>{{ r.level }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.pct }}%</td><td><div class="track"><div class="bar" style="width:{{ r.pct }}%"></div></div></td></tr>{% endfor %}</table></div>
-<div class="card"><h2 style="margin-top:0">За джерелом (оголошення)</h2><table>{% for r in a.by_source %}<tr><td>{{ r.source }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.pct }}%</td><td><div class="track"><div class="bar" style="width:{{ r.pct }}%"></div></div></td></tr>{% endfor %}</table></div>
-<div class="card"><h2 style="margin-top:0">За доменом Djinni</h2><p class="small mut">Лише домени з 5+ оголошень.</p><table>{% for r in a.by_domain %}<tr><td>{{ r.domain }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.pct }}%</td></tr>{% endfor %}</table></div>
-<div class="card"><h2 style="margin-top:0">Які інструменти</h2><table>{% for r in a.tools %}<tr><td><a href="/skills/{{ r.name }}?scope={{ scope }}">{{ r.name }}</a></td><td class="n">{{ r.n }}</td><td class="n">{{ r.pct }}%</td></tr>{% endfor %}</table></div></div>
-<h2>Приклади з розділу «вимоги»</h2><div class="card"><table>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}?scope={{ scope }}">{{ e.title[:50] }}</a><div class="small mut">{{ e.company }}</div></td><td><span class="tag">{{ e.skill }}</span></td><td class="small mut">{{ e.evidence }}</td></tr>{% endfor %}</table></div>
-{% endblock %}
+ <section class="panel" aria-labelledby="h-l"><h3 id="h-l">За рівнем</h3><p class="cap mut small">Частка вакансій рівня з AI. Рівні з n&nbsp;&lt;&nbsp;8 ненадійні.</p>{{ bars('b-ai-l', ai_levels, None, 'вакансій рівня') }}</section>
+ <section class="panel" aria-labelledby="h-s"><h3 id="h-s">За джерелом</h3><p class="cap mut small">Частка оголошень джерела з AI.</p>{{ bars('b-ai-s', ai_sources, None, 'оголошень') }}</section>
+ <section class="panel" aria-labelledby="h-d"><h3 id="h-d">За галуззю Djinni</h3><p class="cap mut small">Лише галузі з 5+ оголошеннями.</p>{{ bars('b-ai-d', ai_domains, None, 'оголошень') }}</section>
+ <section class="panel" aria-labelledby="h-t"><h3 id="h-t">Які інструменти</h3><p class="cap mut small">Частка вакансій, що згадують.</p>{{ bars('b-ai-t', a.tools, a.total, 'вакансій') }}</section>
+</div>
+<h2>Приклади з розділу «вимоги»</h2>
+{% if a.examples %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Приклади"><table><thead><tr><th scope="col">Вакансія</th><th scope="col">Навичка</th><th scope="col">Контекст</th></tr></thead>
+<tbody>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}{{ qs() }}">{{ e.title[:60] }}</a><div class="small mut">{{ e.company }}</div></td><td><span class="tag">{{ e.skill }}</span></td><td class="small mut">{{ e.evidence }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">У розділі «вимоги» AI не знайдено.</p>{% endif %}{% endif %}{% endblock %}

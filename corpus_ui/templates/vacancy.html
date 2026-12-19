@@ -1,14 +1,21 @@
-{% extends "base.html" %}{% block title %}{{ r.title[:40] }}{% endblock %}{% block body %}
-<h1>{{ r.title }}</h1>
-<p class="mut">{{ r.source }} · {{ r.company }} · <a href="{{ r.url }}" target="_blank" rel="noopener">оригінал</a>
-· вперше побачено {{ r.first_seen.strftime('%d.%m %H:%M') }}, востаннє {{ r.last_seen.strftime('%d.%m %H:%M') }}
-{% if r.work_format %}· {{ r.work_format }}{% endif %}{% if r.domain %}· {{ r.domain }}{% endif %}{% if r.experience %}· {{ r.experience }}{% endif %}
-{% if r.salary %}· ${{ r.salary[0] }}–{{ r.salary[1] }}{% endif %}{% if r.views is not none %}· {{ r.views }} переглядів, {{ r.applications }} відгуків{% if r.window %} за {{ r.window }} днів{% endif %}{% endif %}</p>
-{% if not r.analysed %}<p class="warn">Навички для цієї версії тексту ще не проаналізовано.</p>{% endif %}
+{% extends "base.html" %}{% block title %}{{ r.title[:40] }}{% endblock %}
+{% block filters %}{% endblock %}
+{% block head %}<p class="small"><a href="/vacancies{{ qs() }}">← Усі вакансії</a></p><h1>{{ r.title }}</h1>
+<p class="lede">{{ r.source }} · {{ r.company }} · <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">оригінал на сайті джерела</a></p>{% endblock %}
+{% block body %}
+<dl class="kpis">
+ <div class="kpi"><dt>Вперше побачено</dt><dd><span class="num" style="font-size:1.25rem">{{ r.first_seen.strftime('%d.%m.%Y') }}</span><small>{{ r.first_seen.strftime('%H:%M') }} UTC</small></dd></div>
+ <div class="kpi"><dt>Востаннє</dt><dd><span class="num" style="font-size:1.25rem">{{ r.last_seen.strftime('%d.%m.%Y') }}</span><small>{{ r.last_seen.strftime('%H:%M') }} UTC</small></dd></div>
+ {% if r.work_format %}<div class="kpi"><dt>Формат</dt><dd><span class="num" style="font-size:1.25rem">{{ r.work_format }}</span></dd></div>{% endif %}
+ {% if r.salary %}<div class="kpi"><dt>Зарплата</dt><dd><span class="num" style="font-size:1.25rem">${{ r.salary[0] }}–{{ r.salary[1] }}</span></dd></div>{% endif %}
+ {% if r.views is not none %}<div class="kpi"><dt>Перегляди / відгуки</dt><dd><span class="num" style="font-size:1.25rem">{{ r.views }} / {{ r.applications }}</span><small>{% if r.window %}відгуки за {{ r.window }} днів{% else %}відгуки за весь час{% endif %}</small></dd></div>{% endif %}
+</dl>
+<p class="small mut">{% if r.domain %}Галузь: {{ r.domain }}. {% endif %}{% if r.experience %}Досвід: {{ r.experience }}. {% endif %}{% if r.english %}Англійська: {{ r.english }}.{% endif %}</p>
+{% if not r.analysed %}<p class="callout" role="note">Навички для цієї версії тексту ще не проаналізовано.</p>{% endif %}
 <h2>Навички ({{ r.skills|length }})</h2>
-<div class="card"><table><tr><th>навичка</th><th>категорія</th><th>розділ</th><th>контекст</th></tr>
-{% for name,(cat,section,ev) in r.skills.items()|sort %}<tr><td><a href="/skills/{{ name|urlencode }}?scope={{ scope }}">{{ name }}</a></td><td><span class="tag">{{ cat }}</span></td>
-<td><span class="tag">{{ section }}</span></td><td class="small mut">{{ ev }}</td></tr>{% endfor %}</table></div>
-{% if same %}<h2>Те саме оголошення в групі (dedup)</h2><div class="card"><table>
-{% for s in same %}<tr><td>{{ s.source }}</td><td><a href="/vacancy/{{ s.source }}/{{ s.id }}?scope={{ scope }}">{{ s.title[:80] }}</a></td></tr>{% endfor %}</table></div>{% endif %}
+{% if r.skills %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Навички"><table><thead><tr><th scope="col">Навичка</th><th scope="col">Категорія</th><th scope="col">Розділ</th><th scope="col">Контекст</th></tr></thead>
+<tbody>{% for name, (cat, section, ev) in r.skills.items()|sort %}<tr><td><a href="/skills/{{ name|urlencode }}{{ qs() }}">{{ name }}</a></td><td><span class="tag">{{ cat }}</span></td><td><span class="tag">{{ section }}</span></td><td class="small mut">{{ ev }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">Навичок словника в тексті не знайдено.</p>{% endif %}
+{% if same %}<h2>Те саме оголошення в інших джерелах</h2><div class="tbl-wrap"><table><tbody>
+{% for s in same %}<tr><td>{{ s.source }}</td><td><a href="/vacancy/{{ s.source }}/{{ s.id }}{{ qs() }}">{{ s.title[:80] }}</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock %}

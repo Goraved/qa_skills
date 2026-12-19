@@ -1,10 +1,12 @@
-{% extends "base.html" %}{% block title %}Вакансії{% endblock %}{% block body %}
-<h1>Вакансії</h1>
-<form class="f" method="get"><input type="hidden" name="scope" value="{{ scope }}">
-<input name="q" value="{{ q }}" placeholder="назва або компанія"><select name="source" onchange="this.form.submit()">
-<option value="">усі джерела</option>{% for s in ['dou','djinni','robota'] %}<option {{ 'selected' if s==source }}>{{ s }}</option>{% endfor %}</select><button>шукати</button></form>
-<p class="mut">{{ total }} знайдено{% if total>rows|length %}, показано {{ rows|length }}{% endif %}.</p>
-<div class="card"><table><tr><th>джерело</th><th>назва</th><th>компанія</th><th class="n">навичок</th><th>вперше побачено</th></tr>
-{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}?scope={{ scope }}">{{ r.title[:80] }}</a></td><td>{{ r.company }}</td>
-<td class="n">{{ r.skills|length }}</td><td class="mut">{{ r.first_seen.strftime('%d.%m %H:%M') }}</td></tr>{% endfor %}</table></div>
+{% extends "base.html" %}{% block title %}Вакансії{% endblock %}
+{% block head %}<h1>Вакансії</h1><p class="lede">{{ total }} знайдено{% if total > rows|length %}, показано перші {{ rows|length }}{% endif %}.</p>{% endblock %}
+{% block actions %}<a class="btn small" href="/export/listings.csv{{ qs() }}" download>Завантажити оголошення CSV</a>{% endblock %}
+{% block body %}
+<form class="toolbar" method="get" action="/vacancies"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="from" value="{{ from_ }}"><input type="hidden" name="to" value="{{ to_ }}">
+ <div><label class="small mut" for="vq">Назва або компанія</label><br><input id="vq" type="search" name="q" value="{{ q }}"></div>
+ <div><label class="small mut" for="vs">Джерело</label><br><select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></div>
+ <button class="btn primary" style="align-self:flex-end">Шукати</button></form>
+{% if not rows %}<p class="empty">Нічого не знайдено. Змініть запит чи фільтри.</p>{% else %}
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col" class="n">Навичок</th><th scope="col">Вперше побачено</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a></td><td>{{ r.company }}</td><td class="n">{{ r.skills|length }}</td><td class="mut" data-v="{{ r.first_seen.isoformat() }}">{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock %}

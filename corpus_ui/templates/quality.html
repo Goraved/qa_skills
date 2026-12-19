@@ -1,11 +1,16 @@
-{% extends "base.html" %}{% block title %}Якість{% endblock %}{% block body %}
-<h1>Якість даних</h1><p class="mut">Наскільки заповнені поля й чи збір дійшов до кінця. Відсотки — частка оголошень джерела в поточній вибірці.</p>
-<div class="card"><table><tr><th>джерело</th><th class="n">оголошень</th><th class="n">компанія</th><th class="n">рівень у назві</th><th class="n">зарплата</th><th class="n">навички</th><th class="n">навичок в середньому</th><th>джерело тексту</th><th>перше / останнє бачення</th></tr>
-{% for s in q.per_source %}<tr><td>{{ s.source }}</td><td class="n">{{ s.n }}</td><td class="n">{{ s.company }}%</td><td class="n">{{ s.level }}%</td><td class="n">{{ s.salary }}%</td><td class="n">{{ s.skills }}%</td><td class="n">{{ s.avg_skills }}</td>
-<td class="small">{% for k,v in s.text.items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td><td class="small">{{ s.first_seen.strftime('%Y-%m-%d') }} / {{ s.last_seen.strftime('%Y-%m-%d %H:%M') }}</td></tr>{% endfor %}</table></div>
-<h2>Покриття останнього успішного запуску</h2><div class="card"><table><tr><th>джерело</th><th>статуси запитів</th></tr>
-{% for s,st in q.coverage.items() %}<tr><td>{{ s }}</td><td>{% for k,v in st.items() %}<span class="tag {{ 'warn' if k in ('saturated','partial') else ('bad' if k=='failed') }}">{{ k }} {{ v }}</span> {% endfor %}</td></tr>{% endfor %}</table>
-<p class="small mut"><b>saturated</b> — зріз упирається в ліміт джерела, за ним могли лишитися вакансії; <b>partial</b> — кількість не збіглася із заголовком; <b>complete</b> — отримано все, що віддає запит. У ланцюгах сторінок (robota.ua, списки Djinni) заповнена сторінка завжди «saturated», бо за нею йде наступна: повноту показує остання сторінка ланцюга.</p></div>
-<h2>Оголошення без жодної навички ({{ q.empty_skills|length }}{% if q.empty_skills|length == 12 %}+{% endif %})</h2><div class="card"><table>
-{% for r in q.empty_skills %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}?scope={{ scope }}">{{ r.title[:70] }}</a></td><td class="small mut">{{ r.text_source or 'не проаналізовано' }}</td></tr>{% endfor %}</table></div>
-{% endblock %}
+{% extends "base.html" %}{% from "_m.html" import csv with context %}
+{% block title %}Якість даних{% endblock %}
+{% block head %}<h1>Якість даних</h1><p class="lede">Наскільки заповнені поля й чи збір дійшов до кінця. Відсотки — частка оголошень джерела у вибірці.</p>{% endblock %}
+{% block actions %}{{ csv('quality') }}{% endblock %}
+{% block body %}
+{% if not q.per_source %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Заповненість полів"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col" class="n">Оголошень</th><th scope="col" class="n">Компанія</th><th scope="col" class="n">Рівень у назві</th><th scope="col" class="n">Зарплата</th><th scope="col" class="n">Навички</th><th scope="col" class="n">Навичок у середньому</th><th scope="col" data-nosort>Джерело тексту</th><th scope="col" data-nosort>Перше / останнє бачення</th></tr></thead>
+<tbody>{% for s in q.per_source %}<tr><td>{{ s.source }}</td><td class="n">{{ s.n }}</td><td class="n">{{ s.company|uk }}%</td><td class="n">{{ s.level|uk }}%</td><td class="n">{{ s.salary|uk }}%</td><td class="n">{{ s.skills|uk }}%</td><td class="n">{{ s.avg_skills|uk }}</td>
+<td class="small">{% for k, v in s.text.items() %}{{ k }} {{ v }}{{ ', ' if not loop.last }}{% endfor %}</td><td class="small">{{ s.first_seen.strftime('%d.%m.%Y') }} / {{ s.last_seen.strftime('%d.%m.%Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>
+<h2>Покриття останнього успішного запуску</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Покриття"><table><thead><tr><th scope="col">Джерело</th><th scope="col">Статуси запитів</th></tr></thead>
+<tbody>{% for s, st in q.coverage.items() %}<tr><td>{{ s }}</td><td>{% for k, v in st.items() %}<span class="tag">{{ k }}: {{ v }}</span> {% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+<p class="small mut"><b>saturated</b> — зріз упирається в ліміт джерела, за ним могли лишитися вакансії; <b>partial</b> — кількість не збіглася із заголовком; <b>complete</b> — отримано все, що віддає запит. У ланцюгах сторінок (robota.ua, списки Djinni) заповнена сторінка завжди «saturated», бо за нею йде наступна: повноту показує остання сторінка.</p>
+<h2>Оголошення без жодної навички ({{ q.empty_skills|length }}{{ '+' if q.empty_skills|length == 12 }})</h2>
+{% if q.empty_skills %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Без навичок"><table><tbody>{% for r in q.empty_skills %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:70] }}</a></td><td class="small mut">{{ r.text_source or 'не проаналізовано' }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">У всіх оголошень вибірки знайдено навички.</p>{% endif %}{% endif %}{% endblock %}
