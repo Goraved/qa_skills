@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "TaskCreate",
+      "TaskUpdate",
+      "TaskGet",
+      "TaskList"
+    ],
+    "deny": [
+      "Bash(rm -rf /:*)",
+      "Bash(git rm /:*)",
+      "Bash(sudo*)",
+      "Bash(shutdown*)",
+      "Bash(reboot*)"
+    ]
+  }
+}
