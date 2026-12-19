@@ -6,6 +6,9 @@ on:
     - cron: "17 4,11,18 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: collect
   cancel-in-progress: false

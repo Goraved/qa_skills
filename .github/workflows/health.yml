@@ -6,6 +6,9 @@ on:
     - cron: "43 7,21 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   health:
     runs-on: ubuntu-latest
