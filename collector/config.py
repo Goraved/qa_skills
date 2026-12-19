@@ -11,8 +11,9 @@ class Source:
     name: str
     host: str
     expected_limit: int
-    permission_status: str
+    permission_status: str  # what the source confirmed: confirmed | limited | unknown | prohibited
     notes: str
+    owner_decision: str = "accepted_risk"  # who accepted the risk; collection runs only for accepted_risk/approved_by_source
 
 
 @dataclass(frozen=True)
@@ -24,13 +25,21 @@ class Query:
     kind: str = "feed"       # feed | dou_list | djinni_list
     limit: int | None = None  # overrides the source's page size; None = source default
 
+    @property
+    def method(self) -> str:
+        if self.kind == "dou_list":
+            return "undocumented_endpoint"
+        if self.kind == "djinni_list":
+            return "public_html"
+        return "documented_api" if self.source == "robota" else "rss"
+
 
 SOURCES = [
-    Source("dou", "jobs.dou.ua", 25, "approved_limited",
+    Source("dou", "jobs.dou.ua", 25, "limited",
            "Owner decision 2026-12-19: personal non-commercial research, RSS only, no consent requested from DOU."),
-    Source("djinni", "djinni.co", 75, "approved_limited",
+    Source("djinni", "djinni.co", 75, "unknown",
            "Owner decision 2026-12-19: personal non-commercial research, RSS only; terms not fully reviewed."),
-    Source("robota", "api.rabota.ua", 20, "approved_limited",
+    Source("robota", "api.rabota.ua", 20, "unknown",
            "Owner decision 2026-12-19: personal non-commercial research, public JSON search API; terms unreadable "
            "(Cloudflare), not reviewed."),
 ]

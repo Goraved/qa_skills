@@ -9,6 +9,7 @@ from collections import Counter
 
 from psycopg.types.json import Jsonb
 
+from collector import redact
 from collector.http import RateLimited
 
 _LD_JSON = re.compile(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
@@ -65,10 +66,12 @@ def enrich(conn, fetcher, run_id: int, source: str = "djinni", limit: int = 60) 
             stats["network_error"] += 1  # not stored: retried on the next run
             continue
         payload = extract(body) if status == 200 else None
+        payload, redacted = redact.redact_obj(payload) if payload else (None, 0)
         with conn.transaction(), conn.cursor() as cur:
             cur.execute(
-                "insert into listing_details(source, external_id, run_id, for_content_hash, http_status, payload) "
-                "values (%s,%s,%s,%s,%s,%s) on conflict do nothing",
-                (source, external_id, run_id, content_hash, status, Jsonb(payload) if payload else None))
+                "insert into listing_details(source, external_id, run_id, for_content_hash, http_status, payload, "
+                "redaction_version, redaction_count) values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
+                (source, external_id, run_id, content_hash, status, Jsonb(payload) if payload else None,
+                 redact.VERSION, redacted))
         stats["with_payload" if payload else "no_payload"] += 1
     return stats

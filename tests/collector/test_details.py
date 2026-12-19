@@ -92,7 +92,7 @@ def test_extract_robota_rejects_non_vacancy_bodies():
 
 def test_enrich_robota_stores_vacancy_without_personal_fields(conn):
     rb = Query("robota:qa:p0", "robota", "https://rb/p0")
-    sources = [Source("robota", "api.rabota.ua", 20, "approved_limited", "test")]
+    sources = [Source("robota", "api.rabota.ua", 20, "limited", "test")]
     db.sync_config(conn, sources, [rb])
     run_id = db.start_run(conn, "test")
     sink = DbSink(conn, run_id)

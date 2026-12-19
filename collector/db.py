@@ -4,8 +4,10 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
+from collector import redact
+
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
-ALLOWED = ("approved", "approved_limited")
+ALLOWED = ("accepted_risk", "approved_by_source")  # owner_decision values that switch collection on
 
 
 def connect(url: str, **kwargs) -> psycopg.Connection:
@@ -30,30 +32,32 @@ def migrate(conn) -> list[str]:
 
 
 def sync_config(conn, sources, queries):
-    """Code is the source of truth for urls and limits; the DB keeps `permission_status` and `enabled`."""
+    """Code is the source of truth for urls and limits; the DB keeps the access decisions and `enabled`."""
     with conn.cursor() as cur:
         for s in sources:
             cur.execute(
-                "insert into source_registry(source, host, permission_status, notes) values (%s,%s,%s,%s) "
+                "insert into source_registry(source, host, permission_status, owner_decision, notes) values (%s,%s,%s,%s,%s) "
                 "on conflict (source) do update set host = excluded.host, notes = excluded.notes",
-                (s.name, s.host, s.permission_status, s.notes))
+                (s.name, s.host, s.permission_status, s.owner_decision, s.notes))
         limits = {s.name: s.expected_limit for s in sources}
         for q in queries:  # parents come before children in config order
             cur.execute(
-                "insert into source_queries(query_id, source, url, parent_query_id, expected_limit, kind) "
-                "values (%s,%s,%s,%s,%s,%s) on conflict (query_id) do update set url = excluded.url, "
-                "parent_query_id = excluded.parent_query_id, expected_limit = excluded.expected_limit, kind = excluded.kind",
-                (q.query_id, q.source, q.url, q.parent, q.limit or limits[q.source], q.kind))
+                "insert into source_queries(query_id, source, url, parent_query_id, expected_limit, kind, collection_method) "
+                "values (%s,%s,%s,%s,%s,%s,%s) on conflict (query_id) do update set url = excluded.url, "
+                "parent_query_id = excluded.parent_query_id, expected_limit = excluded.expected_limit, "
+                "kind = excluded.kind, collection_method = excluded.collection_method",
+                (q.query_id, q.source, q.url, q.parent, q.limit or limits[q.source], q.kind, q.method))
     conn.commit()
 
 
 def runnable_queries(conn):
-    """Enabled queries of sources whose permission_status allows collection, as (query_id, source, url, parent, limit, kind)."""
+    """Enabled queries of sources the owner switched on and the source did not prohibit, as (query_id, source, url, parent, limit, kind)."""
     with conn.cursor() as cur:
         cur.execute(
             "select q.query_id, q.source, q.url, q.parent_query_id, q.expected_limit, q.kind "
             "from source_queries q join source_registry s using (source) "
-            "where q.enabled and s.permission_status = any(%s) order by q.query_id", (list(ALLOWED),))
+            "where q.enabled and s.owner_decision = any(%s) and s.permission_status <> 'prohibited' "
+            "order by q.query_id", (list(ALLOWED),))
         return cur.fetchall()
 
 
@@ -109,19 +113,24 @@ def ingest_item(cur, run_id, query_id, item) -> str:
 
 def _ingest_listing(cur, run_id, query_id, item) -> str:
     cur.execute(
-        "insert into listings(source, external_id, url, title, company_slug, published_at, current_hash, first_query_id) "
-        "values (%s,%s,%s,%s,%s,%s,%s,%s) "
+        "insert into listings(source, external_id, url, title, company_slug, published_at, current_hash, first_query_id, "
+        "source_date_raw, source_date_value, source_date_semantics) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
         "on conflict (source, external_id) do update set last_seen_at = now(), url = excluded.url, "
         "title = excluded.title, published_at = coalesce(excluded.published_at, listings.published_at), "
+        "source_date_raw = coalesce(excluded.source_date_raw, listings.source_date_raw), "
+        "source_date_value = coalesce(excluded.source_date_value, listings.source_date_value), "
+        "source_date_semantics = coalesce(excluded.source_date_semantics, listings.source_date_semantics), "
         "last_content_changed_at = case when listings.current_hash is distinct from excluded.current_hash "
         "then now() else listings.last_content_changed_at end, current_hash = excluded.current_hash "
         "returning (xmax = 0)",
         (item.source, item.external_id, item.url, item.title, item.company_slug, item.published_at,
-         item.content_hash, query_id))
+         item.content_hash, query_id, item.source_date_raw, item.source_date_value, item.source_date_semantics))
     is_insert = cur.fetchone()[0]
     cur.execute(
-        "insert into raw_items(source, external_id, run_id, query_id, raw_payload_hash, content_hash, payload) "
-        "values (%s,%s,%s,%s,%s,%s,%s) on conflict (source, external_id, content_hash) do nothing returning id",
-        (item.source, item.external_id, run_id, query_id, item.raw_payload_hash, item.content_hash, item.raw_xml))
+        "insert into raw_items(source, external_id, run_id, query_id, raw_payload_hash, content_hash, payload, "
+        "redaction_version, redaction_count) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+        "on conflict (source, external_id, content_hash) do nothing returning id",
+        (item.source, item.external_id, run_id, query_id, item.raw_payload_hash, item.content_hash, item.raw_xml,
+         redact.VERSION, item.redaction_count))
     inserted = cur.fetchone() is not None
     return "new" if is_insert else "changed" if inserted else "unchanged"

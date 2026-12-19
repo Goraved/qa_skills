@@ -9,16 +9,20 @@ import re
 from urllib.parse import urlencode
 
 from collector.feeds import _ID_PATTERNS, FeedError, Item, content_hash, normalize_text, parse_response
+from collector.redact import redact_obj
 
 DOU_MAX_BATCHES = 30  # safety stop: ~40 vacancies per batch, the QA list has ~180
 
 
 def _item(source, ext_id, url, title, company_slug, description, fields, observation):
-    raw = json.dumps({"title": title, "description": description, **fields}, ensure_ascii=False, sort_keys=True)
+    original = {"title": title, "description": description, **fields}
+    clean, redacted = redact_obj(original)
+    raw = json.dumps(clean, ensure_ascii=False, sort_keys=True)
     return Item(source=source, external_id=ext_id, url=url, title=title, company_slug=company_slug,
                 published_at=None, description=description, raw_xml=raw,
-                raw_payload_hash=hashlib.sha256(raw.encode()).hexdigest(),
-                content_hash=content_hash(title, description), observation=observation, from_list=True)
+                raw_payload_hash=hashlib.sha256(json.dumps(original, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
+                content_hash=content_hash(title, description), observation=observation, from_list=True,
+                redaction_count=redacted)
 
 
 # ---------------------------------------------------------------- DOU

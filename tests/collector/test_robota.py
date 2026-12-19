@@ -25,7 +25,12 @@ def test_parse_robota_fields():
     (item,) = parse_response("robota", body([11399026]))
     assert (item.source, item.external_id, item.company_slug) == ("robota", "11399026", "77")
     assert item.url == "https://api.rabota.ua/vacancy?id=11399026"
-    assert item.published_at.year == 2026 and item.title == "QA Engineer 11399026"
+    assert item.title == "QA Engineer 11399026"
+    # the API's date has unknown meaning and no time zone: not published_at, not UTC
+    assert item.published_at is None
+    assert (item.source_date_raw, item.source_date_semantics) == ("2026-12-19T14:01:00.82", "unknown")
+    assert item.source_date_value.isoformat() == "2026-12-19T14:01:00.820000"
+    assert item.source_date_value.tzinfo is None and item.observation == {"payload": {"date": item.source_date_raw}}
 
 
 def test_refresh_fields_do_not_change_hash_but_text_and_salary_do():
@@ -45,7 +50,7 @@ def test_parse_robota_rejects_unexpected_responses(bad):
 
 
 def test_page_chain_stops_at_first_short_page(conn):
-    sources = [Source("robota", "api.rabota.ua", 2, "approved_limited", "test")]
+    sources = [Source("robota", "api.rabota.ua", 2, "limited", "test")]
     queries = [Query(f"robota:qa:p{n}", "robota", f"https://rb/p{n}", f"robota:qa:p{n - 1}" if n else None)
                for n in range(4)]
     db.sync_config(conn, sources, queries)

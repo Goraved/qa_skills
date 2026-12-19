@@ -9,8 +9,8 @@ from collector.lists import _count, fetch_dou_list, parse_djinni_list, parse_dou
 from collector.run import DbSink, collect
 from tests.collector.helpers import FakeFetcher, djinni_card, dou_li, headers, make_feed
 
-SOURCES = [Source("dou", "jobs.dou.ua", 3, "approved_limited", "test"),
-           Source("djinni", "djinni.co", 3, "approved_limited", "test")]
+SOURCES = [Source("dou", "jobs.dou.ua", 3, "limited", "test"),
+           Source("djinni", "djinni.co", 3, "limited", "test")]
 LIMITS = {"dou": 3, "djinni": 3}
 LIST_URL = "https://jobs.dou.ua/vacancies/?category=QA"
 XHR_URL = "https://jobs.dou.ua/vacancies/xhr-load/?category=QA"

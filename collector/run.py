@@ -79,7 +79,7 @@ def main(argv=None) -> int:
 
     if args.dry_run:
         queries = [q for q in config.QUERIES if pick(q) and
-                   next(s for s in config.SOURCES if s.name == q.source).permission_status in db.ALLOWED]
+                   next(s for s in config.SOURCES if s.name == q.source).owner_decision in db.ALLOWED]
         sink = DrySink()
         return 0 if collect(fetcher, queries, limits, sink) else 1
 

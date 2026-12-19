@@ -3,8 +3,8 @@ from collector.config import Query, Source
 from collector.run import DbSink, collect
 from tests.collector.helpers import FakeFetcher, RateLimited, make_feed
 
-SOURCES = [Source("dou", "jobs.dou.ua", 3, "approved_limited", "test"),
-           Source("djinni", "djinni.co", 3, "approved_limited", "test")]
+SOURCES = [Source("dou", "jobs.dou.ua", 3, "limited", "test"),
+           Source("djinni", "djinni.co", 3, "limited", "test")]
 LIMITS = {"dou": 3, "djinni": 3}
 ROOT = Query("dou:all", "dou", "https://dou/root")
 CHILD = Query("dou:child", "dou", "https://dou/child", "dou:all")
@@ -73,8 +73,22 @@ def test_rate_limit_skips_source_but_other_source_still_runs(conn):
     assert CHILD.url not in f.calls
 
 
-def test_permission_status_gates_collection(conn):
+def test_owner_decision_gates_collection(conn):
     db.sync_config(conn, SOURCES, [ROOT, DJ_ROOT])
-    conn.execute("update source_registry set permission_status = 'pending_review' where source = 'dou'")
+    conn.execute("update source_registry set owner_decision = 'pending' where source = 'dou'")
     conn.commit()
     assert [r[0] for r in db.runnable_queries(conn)] == ["djinni:qa"]
+
+
+def test_prohibited_source_never_runs_even_if_owner_accepted_risk(conn):
+    db.sync_config(conn, SOURCES, [ROOT, DJ_ROOT])
+    conn.execute("update source_registry set permission_status = 'prohibited' where source = 'djinni'")
+    conn.commit()
+    assert [r[0] for r in db.runnable_queries(conn)] == ["dou:all"]
+
+
+def test_collection_method_is_stored_per_query(conn):
+    lst = Query("dou:list", "dou", "https://dou/list", kind="dou_list")
+    db.sync_config(conn, SOURCES, [ROOT, lst])
+    rows = dict(conn.execute("select query_id, collection_method from source_queries").fetchall())
+    assert rows == {"dou:all": "rss", "dou:list": "undocumented_endpoint"}
