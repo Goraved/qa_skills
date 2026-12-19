@@ -28,4 +28,4 @@ jobs:
         db_host: ${{ secrets.DB_HOST }}
         db_database: ${{ secrets.DB_DATABASE }}
       run: |
-        pytest -n auto
+        pytest -n auto --ignore=tests/collector

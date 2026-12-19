@@ -1,0 +1,108 @@
+"""Entry point: `python -m collector.run [--dry-run] [--only SOURCE]`. Exit code 1 means the corpus is not healthy."""
+import argparse
+import os
+import sys
+from collections import Counter, defaultdict, deque
+
+from collector import config, db
+from collector.feeds import FeedError, parse_feed
+from collector.http import Fetcher, RateLimited
+
+
+class DrySink:
+    """Prints what would be stored; touches no database."""
+
+    def __init__(self):
+        self.totals = Counter()
+
+    def record(self, q, status, items, limit, saturated, error):
+        self.totals["seen"] += len(items)
+        print(f"{q.query_id:42} http={status} items={len(items):3} limit={limit} saturated={saturated} "
+              f"{'ERROR ' + error if error else ''}")
+
+
+class DbSink:
+    def __init__(self, conn, run_id):
+        self.conn, self.run_id = conn, run_id
+        self.totals = Counter()
+
+    def record(self, q, status, items, limit, saturated, error):
+        coverage = "failed" if error else "saturated" if saturated else "complete"
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            for item in items:
+                self.totals[db.ingest_item(cur, self.run_id, q.query_id, item)] += 1
+            db.record_query_run(cur, self.run_id, q.query_id, status, len(items), limit, saturated, coverage, error)
+        self.totals["seen"] += len(items)
+        print(f"{q.query_id:42} http={status} items={len(items):3} saturated={saturated} {error or ''}")
+
+
+def collect(fetcher, queries, limits, sink) -> bool:
+    """Run root queries, expand a query's children only if it came back saturated. True if all healthy."""
+    children, queue = defaultdict(list), deque()
+    for q in queries:
+        (children[q.parent].append(q) if q.parent else queue.append(q))
+    blocked, ok = set(), True
+    while queue:
+        q = queue.popleft()
+        if q.source in blocked:
+            continue
+        status, items, error = None, [], None
+        try:
+            status, body = fetcher.get(q.url)
+            if status != 200:
+                error = f"HTTP {status}"
+            else:
+                items = parse_feed(q.source, body)
+        except RateLimited:
+            blocked.add(q.source)
+            error = "rate limited (429), source skipped for this run"
+        except (OSError, FeedError) as exc:
+            error = str(exc)[:300]
+        if q.parent is None and not error and not items:
+            error = "root query returned 0 items (feed changed or empty)"
+        limit = limits[q.source]
+        saturated = len(items) >= limit
+        sink.record(q, status, items, limit, saturated, error)
+        ok &= error is None or q.parent is not None  # a failing child slice is a coverage gap, not a failed run
+        if saturated:
+            queue.extend(children[q.query_id])
+    return ok
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="fetch and parse only, no database")
+    ap.add_argument("--only", choices=[s.name for s in config.SOURCES])
+    ap.add_argument("--trigger", default=os.environ.get("GITHUB_EVENT_NAME", "manual"))
+    args = ap.parse_args(argv)
+    limits = {s.name: s.expected_limit for s in config.SOURCES}
+    pick = lambda q: args.only in (None, q.source)
+    fetcher = Fetcher()
+
+    if args.dry_run:
+        queries = [q for q in config.QUERIES if pick(q) and
+                   next(s for s in config.SOURCES if s.name == q.source).permission_status in db.ALLOWED]
+        sink = DrySink()
+        return 0 if collect(fetcher, queries, limits, sink) else 1
+
+    conn = db.connect(os.environ["DATABASE_URL"])
+    db.migrate(conn)
+    db.sync_config(conn, config.SOURCES, config.QUERIES)
+    queries = [config.Query(i, s, u, p) for i, s, u, p, _ in db.runnable_queries(conn) if pick(config.Query(i, s, u, p))]
+    run_id = db.start_run(conn, args.trigger)
+    sink, ok, error = DbSink(conn, run_id), False, None
+    try:
+        ok = collect(fetcher, queries, limits, sink)
+    except Exception as exc:
+        error = repr(exc)[:500]
+        conn.rollback()
+        raise
+    finally:
+        t = sink.totals
+        db.finish_run(conn, run_id, ok, t["seen"], t["new"], t["changed"], error)
+    print(f"run {run_id}: seen={t['seen']} new={t['new']} changed={t['changed']} ok={ok}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
