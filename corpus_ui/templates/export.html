@@ -9,7 +9,7 @@
  <fieldset><legend>Джерела (без вибору — усі)</legend><div class="grp">{% for s in sources %}<label><input type="checkbox" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}> {{ s }}</label>{% endfor %}</div></fieldset>
  <fieldset><legend>Вибірка</legend><div class="grp"><label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
   <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
- <button class="btn primary">Порахувати рядки</button></form>
+ <button type="submit" class="btn primary">Порахувати рядки</button></form>
 {% set tail %}?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{% for s in chosen %}&source={{ s }}{% endfor %}{% endset %}
 <div class="panel mb5"><div class="panel-head"><div><h3>Усе за період одним архівом</h3>
 <p class="small mut m0">Шість сирих наборів, десять аналітичних таблиць і README з описом полів і обмежень.</p></div>

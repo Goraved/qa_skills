@@ -581,6 +581,17 @@ def test_vercel_requirements_pin_what_pyproject_declares_and_nothing_from_dev():
     assert Path(".python-version").read_text().strip() == "3.15"
 
 
+def test_templates_have_no_static_inline_styles():
+    # djLint's inline-style rule is off (data-driven bars need it), so this keeps hand-written styles out
+    bad = [
+        f"{p.name}: {m}"
+        for p in Path("corpus_ui/templates").glob("*.html")
+        for m in re.findall(r'style="([^"]*)"', p.read_text(encoding="utf-8"))
+        if "{{" not in m
+    ]
+    assert not bad, bad
+
+
 def test_vercel_entrypoint_exposes_the_flask_app():
     import app as entry
     from corpus_ui import app as ui

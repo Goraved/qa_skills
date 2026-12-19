@@ -14,7 +14,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "djlint==1.36.4",  # same version as the djLint hook in .pre-commit-config.yaml; newer ones add rules we have not adopted
+    "djlint==1.54.9",  # same version as the djLint hook in .pre-commit-config.yaml
     "pre-commit",
     "pytest",
     "ruff==0.17.8",  # same version as the ruff hook in .pre-commit-config.yaml
@@ -28,4 +28,7 @@ line-length = 120
 
 [tool.djlint]
 profile = "jinja"
-ignore = "J018"  # internal links stay plain paths: the nav carries scope and period in the query string
+# J018: internal links stay plain paths, the nav carries scope and period in the query string.
+# H021: the only inline styles left carry data-driven values (bar widths, heat-map custom properties); a test
+# keeps static ones out.
+ignore = "J018,H021"

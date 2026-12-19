@@ -41,7 +41,7 @@
    <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
   <div class="grp"><div><label for="f-from">Активні від</label><input id="f-from" type="date" name="from" value="{{ from_ }}"></div>
    <div><label for="f-to">до (включно)</label><input id="f-to" type="date" name="to" value="{{ to_ }}"></div>
-   <button class="btn primary">Застосувати</button>{% if from_ or to_ or scope == 'all' %}<a class="btn" href="{{ path }}">Скинути</a>{% endif %}</div>
+   <button type="submit" class="btn primary">Застосувати</button>{% if from_ or to_ or scope == 'all' %}<a class="btn" href="{{ path }}">Скинути</a>{% endif %}</div>
  </form>
  {% endblock filters %}
  {% block body %}{% endblock body %}

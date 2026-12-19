@@ -6,7 +6,7 @@
 <form class="toolbar" method="get" action="/vacancies"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="from" value="{{ from_ }}"><input type="hidden" name="to" value="{{ to_ }}">
  <div><label class="small mut" for="vq">Назва або компанія</label><br><input id="vq" type="search" name="q" value="{{ q }}"></div>
  <div><label class="small mut" for="vs">Джерело</label><br><select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></div>
- <button class="btn primary self-end">Шукати</button></form>
+ <button type="submit" class="btn primary self-end">Шукати</button></form>
 {% if not rows %}<p class="empty">Нічого не знайдено. Змініть запит чи фільтри.</p>{% else %}
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col" class="n">Навичок</th><th scope="col">Вперше побачено</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a></td><td>{{ r.company }}</td><td class="n">{{ r.skills|length }}</td><td class="mut" data-v="{{ r.first_seen.isoformat() }}">{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}

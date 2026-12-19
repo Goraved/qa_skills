@@ -9,7 +9,7 @@
   <input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="from" value="{{ from_ }}"><input type="hidden" name="to" value="{{ to_ }}">
   <div><label class="small mut" for="cat">Категорія</label><br><select id="cat" name="cat"><option value="">усі категорії</option>
    {% for c in t.categories %}<option {{ 'selected' if c == cat }}>{{ c }}</option>{% endfor %}</select></div>
-  <button class="btn">Показати</button></form>
+  <button type="submit" class="btn">Показати</button></form>
  <div><label class="small mut" for="q">Пошук у таблиці</label><br><input id="q" type="search" data-filter="skills-t" placeholder="наприклад, Playwright"></div>
  <p class="small mut m0" id="skills-t-count" aria-live="polite"></p>
 </div>

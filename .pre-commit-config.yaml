@@ -35,7 +35,7 @@ repos:
         args: [ --no-dev, --no-hashes, --no-emit-project, --output-file=requirements.txt ]
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       # Verify Python files are parseable (compilable).
       - id: check-ast
@@ -50,7 +50,7 @@ repos:
       - id: ruff-format
 
   - repo: https://github.com/Riverside-Healthcare/djLint
-    rev: v1.36.4
+    rev: v1.54.9
     hooks:
       - id: djlint-jinja
         # the hook selects only *.jinja by default; our templates are *.html

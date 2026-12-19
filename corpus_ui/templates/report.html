@@ -9,7 +9,7 @@
  <fieldset><legend>Джерела (без вибору — усі)</legend><div class="grp">{% for s in sources %}<label><input type="checkbox" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}> {{ s }}</label>{% endfor %}</div></fieldset>
  <fieldset><legend>Вибірка</legend><div class="grp"><label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
   <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
- <button class="btn">Оновити підрахунок</button></form>
+ <button type="submit" class="btn">Оновити підрахунок</button></form>
 <div class="panel"><p class="mb3">Період: <b>{{ period }}</b>. У звіт потрапить <b>{{ n }}</b> оголошень, <b>{{ groups }}</b> вакансій після дедуплікації.</p>
 {% if n %}<a class="btn primary" href="/report.pdf?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{%- for s in chosen -%}&source={{ s }}{%- endfor -%}" download>Сформувати й завантажити PDF</a>
 {% else %}<p class="empty m0">За цей період немає оголошень. Змініть період або вибірку.</p>{% endif %}</div>
