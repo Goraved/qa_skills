@@ -4,7 +4,7 @@ import os
 import sys
 from collections import Counter, defaultdict, deque
 
-from collector import config, db
+from collector import config, db, details
 from collector.feeds import FeedError, parse_feed
 from collector.http import Fetcher, RateLimited
 
@@ -93,6 +93,8 @@ def main(argv=None) -> int:
     sink, ok, error = DbSink(conn, run_id), False, None
     try:
         ok = collect(fetcher, queries, limits, sink)
+        if any(q.source == "djinni" for q in queries):  # only if djinni passed the permission gate and --only
+            print("djinni details:", dict(details.enrich(conn, fetcher, run_id)))
     except Exception as exc:
         error = repr(exc)[:500]
         conn.rollback()
