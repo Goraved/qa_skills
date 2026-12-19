@@ -93,8 +93,9 @@ def main(argv=None) -> int:
     sink, ok, error = DbSink(conn, run_id), False, None
     try:
         ok = collect(fetcher, queries, limits, sink)
-        if any(q.source == "djinni" for q in queries):  # only if djinni passed the permission gate and --only
-            print("djinni details:", dict(details.enrich(conn, fetcher, run_id)))
+        for source in details.EXTRACTORS:
+            if any(q.source == source for q in queries):  # only sources that passed the permission gate and --only
+                print(f"{source} details:", dict(details.enrich(conn, fetcher, run_id, source)))
     except Exception as exc:
         error = repr(exc)[:500]
         conn.rollback()
