@@ -1,20 +1,51 @@
 """Local analytics UI over the corpus in Postgres: `python -m corpus_ui` (DATABASE_URL in the environment)."""
+import hmac
 import json
 import os
 import re
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Flask, Response, abort, render_template, request
+from flask import Flask, Response, abort, render_template, request, send_from_directory
 
 from collector import db
 from corpus_ui import data, export, report, stats
 
-app = Flask(__name__)
+ROOT = Path(__file__).resolve().parent.parent
+# Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
+app = Flask(__name__, static_folder=str(ROOT / "public" / "static"))
+MAX_BODY = 4_400_000        # Vercel rejects function responses above 4.5 MB
 _cache = {"at": 0, "value": None}
 DOU_SALARY_REPORTS = (("Літо 2026", "https://dou.ua/lenta/articles/salary-report-qa-summer-2026/"),
                       ("Літо 2025", "https://dou.ua/lenta/articles/salary-report-qa-summer-2025/"))
+
+
+@app.before_request
+def gate():
+    """The deployed site holds raw vacancy texts, so it is private: HTTP Basic with UI_PASSWORD (any user name).
+    On Vercel a missing password closes the site instead of opening it; locally it stays open."""
+    password = os.environ.get("UI_PASSWORD")
+    if not password:
+        return Response("UI_PASSWORD is not set", 503) if os.environ.get("VERCEL") else None
+    auth = request.authorization
+    if auth and hmac.compare_digest((auth.password or "").encode(), password.encode()):
+        return None
+    return Response("Потрібен пароль", 401, {"WWW-Authenticate": 'Basic realm="QA SKILLS", charset="UTF-8"'})
+
+
+@app.after_request
+def private(resp):
+    if request.endpoint != "static":
+        resp.headers.setdefault("Cache-Control", "private, no-store")
+        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return resp
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(ROOT / "public", "favicon.ico", mimetype="image/x-icon", max_age=86400)
 
 
 def connect():
@@ -208,10 +239,15 @@ def _dataset(name, f):
         conn.close()
 
 
+def _file(body, mimetype, filename):
+    if os.environ.get("VERCEL") and len(body) > MAX_BODY:
+        abort(413, "Файл завеликий для хостингу (понад 4,4 МБ): звузьте період або джерела.")
+    return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 def _csv(name, cols, rows, f):
     label = f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
-    return Response(export.to_csv(cols, rows), mimetype="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="qa_skills_{name}_{label}.csv"'})
+    return _file(export.to_csv(cols, rows), "text/csv", f"qa_skills_{name}_{label}.csv")
 
 
 def _meta(c, f):
@@ -248,7 +284,7 @@ def export_zip():
     finally:
         conn.close()
     label = f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
-    return Response(body, mimetype="application/zip", headers={"Content-Disposition": f'attachment; filename="qa_skills_{label}.zip"'})
+    return _file(body, "application/zip", f"qa_skills_{label}.zip")
 
 
 @app.route("/table/<name>.csv")
@@ -274,5 +310,4 @@ def report_pdf():
     rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
     label = f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
-    return Response(report.build(rows, c["coverage"], _meta(c, f)), mimetype="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="qa_skills_report_{label}.pdf"'})
+    return _file(report.build(rows, c["coverage"], _meta(c, f)), "application/pdf", f"qa_skills_report_{label}.pdf")

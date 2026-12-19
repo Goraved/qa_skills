@@ -308,7 +308,7 @@ def _ratio(a, b):
 
 
 def test_design_tokens_meet_wcag_aa_contrast_in_both_themes():
-    css = Path("corpus_ui/static/ui.css").read_text(encoding="utf-8")
+    css = Path("public/static/ui.css").read_text(encoding="utf-8")
     tokens = {n: m for n, *m in re.findall(r"--([a-z-]+):light-dark\((#[0-9a-f]{6}),(#[0-9a-f]{6})\)", css)}
     for theme in (0, 1):
         t = {n: v[theme] for n, v in tokens.items()}
@@ -399,3 +399,78 @@ def test_exports_never_contain_recruiter_contacts(conn, tmp_path, monkeypatch):
     everything = "from=2000-01-01&to=2999-12-31&scope=all"
     blob = b"".join(client.get(f"/export/{n}.csv?{everything}").data for n in ("listings", "skills", "groups", "observations"))
     assert not re.search(rb"[\w.+-]+@[\w-]+\.[\w.]+", blob), "email-like text leaked into an export"
+
+
+# ------------------------------------------------------------------ deployment: gate, favicon, entrypoint, dependency lists
+def _reqs(name):
+    lines = [x.strip() for x in Path(name).read_text(encoding="utf-8").splitlines()]
+    out = set()
+    for line in lines:
+        if line.startswith("-r "):
+            out |= _reqs(line[3:])
+        elif line and not line.startswith("#"):
+            out.add(line)
+    return out
+
+
+def test_vercel_requirements_match_the_ui_and_collector_lists():
+    assert _reqs("requirements.txt") == _reqs("requirements-ui.txt")           # Vercel reads requirements.txt only
+    assert Path(".python-version").read_text().strip() == "3.15"
+
+
+def test_vercel_entrypoint_exposes_the_flask_app():
+    import app as entry
+    from corpus_ui import app as ui
+
+    assert entry.app is ui.app
+
+
+def test_favicon_is_served_and_linked():
+    from corpus_ui import app as ui
+
+    client = ui.app.test_client()
+    resp = client.get("/favicon.ico")
+    assert resp.status_code == 200 and resp.mimetype == "image/x-icon" and resp.data[:4] == b"\x00\x00\x01\x00"
+    assert client.get("/static/favicon.svg").status_code == 200 and client.get("/static/ui.css").status_code == 200
+
+
+def test_site_is_open_locally_but_closed_without_a_password_on_vercel(monkeypatch):
+    from corpus_ui import app as ui
+
+    client = ui.app.test_client()
+    monkeypatch.delenv("UI_PASSWORD", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    assert client.get("/favicon.ico").status_code == 200                      # local development stays open
+    monkeypatch.setenv("VERCEL", "1")
+    assert client.get("/favicon.ico").status_code == 503                      # deployed without a password: closed, not open
+
+
+def test_password_gate_uses_basic_auth_and_hides_pages_from_caches(monkeypatch):
+    import base64
+
+    from corpus_ui import app as ui
+
+    client = ui.app.test_client()
+    monkeypatch.setenv("UI_PASSWORD", "s3cret-test")
+    basic = lambda pw: {"Authorization": "Basic " + base64.b64encode(f"anyone:{pw}".encode()).decode()}
+    denied = client.get("/favicon.ico")
+    assert denied.status_code == 401 and denied.headers["WWW-Authenticate"].startswith("Basic")
+    assert client.get("/favicon.ico", headers=basic("wrong")).status_code == 401
+    assert client.get("/favicon.ico", headers=basic("s3cret-test")).status_code == 200
+    assert denied.headers["Cache-Control"] == "private, no-store" and "noindex" in denied.headers["X-Robots-Tag"]
+    css = client.get("/static/ui.css", headers=basic("s3cret-test"))
+    assert css.status_code == 200 and "no-store" not in css.headers.get("Cache-Control", "")     # assets may be cached
+
+
+def test_oversized_downloads_are_refused_on_vercel_only(monkeypatch):
+    from corpus_ui import app as ui
+
+    with ui.app.test_request_context("/"):
+        monkeypatch.setattr(ui, "MAX_BODY", 10)
+        monkeypatch.delenv("VERCEL", raising=False)
+        assert ui._file(b"x" * 11, "text/csv", "a.csv").status_code == 200
+        monkeypatch.setenv("VERCEL", "1")
+        assert ui._file(b"x" * 10, "text/csv", "a.csv").status_code == 200
+        import werkzeug
+        with pytest.raises(werkzeug.exceptions.RequestEntityTooLarge):
+            ui._file(b"x" * 11, "text/csv", "a.csv")
