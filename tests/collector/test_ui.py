@@ -462,15 +462,88 @@ def test_password_gate_uses_basic_auth_and_hides_pages_from_caches(monkeypatch):
     assert css.status_code == 200 and "no-store" not in css.headers.get("Cache-Control", "")     # assets may be cached
 
 
-def test_oversized_downloads_are_refused_on_vercel_only(monkeypatch):
+# ------------------------------------------------------------------ streaming exports
+def _prepared(conn, tmp_path):
+    from collector import skills
+
+    stored(conn)
+    skills.analyze(conn, small_dictionary(tmp_path, "word5"))
+    facts = dedup.load_facts(conn)
+    members, decisions, _ = dedup.build(facts, set(), set())
+    dedup.save(conn, facts, members, decisions)
+    loaded = data.load(conn)
+    return loaded["rows"], {(r["source"], r["id"]) for r in loaded["rows"] if r["qa_like"]}
+
+
+def test_streamed_rows_equal_loaded_rows_and_are_lazy(conn, tmp_path):
+    import inspect
+
+    rows, keys = _prepared(conn, tmp_path)
+    for name in export.DATASETS:
+        for qa in (None, keys):
+            cols, loaded = export.dataset(conn, name, rows, None, None, [], qa)
+            conn.commit()
+            cols2, lazy = export.dataset(conn, name, rows, None, None, [], qa, stream=True)
+            if name != "listings":
+                assert inspect.isgenerator(lazy), name                        # a server-side cursor, not a fetched list
+            assert cols2 == cols and list(lazy) == loaded, (name, qa is None)
+            conn.commit()
+            assert export.count(conn, name, rows, None, None, [], qa) == len(loaded), (name, qa is None)
+            conn.commit()
+
+
+def test_csv_chunks_join_to_the_same_bytes_and_split_when_large():
+    cols, rows = ["a", "b"], [(i, "=x" if i % 2 else "text, with \"quotes\"") for i in range(50)]
+    whole = export.to_csv(cols, rows)
+    chunks = list(export.csv_chunks(cols, rows, size=100))
+    assert len(chunks) > 3 and b"".join(chunks) == whole and whole.startswith(b"\xef\xbb\xbf")
+    assert b"'=x" in whole                                                     # formula guard still applies
+
+
+def test_streamed_zip_is_valid_and_its_readme_counts_match(conn, tmp_path, monkeypatch):
+    import zipfile
+
+    client = _client(conn, tmp_path, monkeypatch)
+    resp = client.get("/export/all.zip?from=2000-01-01&to=2999-12-31&scope=all")
+    assert resp.status_code == 200 and resp.is_streamed and "Content-Length" not in resp.headers
+    z = zipfile.ZipFile(io.BytesIO(resp.data))
+    assert z.testzip() is None
+    readme = z.read("README.txt").decode()
+    for name in export.DATASETS:
+        key = f"raw/{name}.csv"
+        n = len(list(csv.reader(io.StringIO(z.read(key).decode("utf-8-sig"))))) - 1
+        assert f"{key}: {n}" in readme, (key, n)
+
+
+def test_streamed_csv_route_matches_the_loaded_dataset(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    resp = client.get("/export/raw_items.csv?from=2000-01-01&to=2999-12-31&scope=all")
+    assert resp.is_streamed and resp.mimetype == "text/csv" and resp.data.startswith(b"\xef\xbb\xbf")
+    assert len(list(csv.reader(io.StringIO(resp.data.decode("utf-8-sig"))))) == 1 + 4
+    page = client.get("/export?from=2000-01-01&to=2999-12-31&scope=all").data.decode()
+    assert page.count(">4</td>") >= 3                                          # counts come from the cheap count query
+
+
+def test_streamed_download_closes_its_connection_on_success_and_on_failure():
     from corpus_ui import app as ui
 
-    with ui.app.test_request_context("/"):
-        monkeypatch.setattr(ui, "MAX_BODY", 10)
-        monkeypatch.delenv("VERCEL", raising=False)
-        assert ui._file(b"x" * 11, "text/csv", "a.csv").status_code == 200
-        monkeypatch.setenv("VERCEL", "1")
-        assert ui._file(b"x" * 10, "text/csv", "a.csv").status_code == 200
-        import werkzeug
-        with pytest.raises(werkzeug.exceptions.RequestEntityTooLarge):
-            ui._file(b"x" * 11, "text/csv", "a.csv")
+    class Conn:
+        closed = 0
+
+        def close(self):
+            self.closed += 1
+    ok = Conn()
+    assert b"".join(ui._streamed(lambda: iter([b"a", b"b"]), ok)) == b"ab" and ok.closed == 1
+    dropped = Conn()
+    gen = ui._streamed(lambda: iter([b"a", b"b"]), dropped)
+    next(gen)
+    gen.close()                                                               # the client hung up mid-download
+    assert dropped.closed == 1
+    broken = Conn()
+
+    def boom():
+        raise RuntimeError("query failed")
+        yield b""
+    with pytest.raises(RuntimeError):
+        ui._streamed(boom, broken)
+    assert broken.closed == 1                                                  # a failing query is an error, not a truncated file

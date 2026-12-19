@@ -16,7 +16,6 @@ from corpus_ui import data, export, report, stats
 ROOT = Path(__file__).resolve().parent.parent
 # Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
 app = Flask(__name__, static_folder=str(ROOT / "public" / "static"))
-MAX_BODY = 4_400_000        # Vercel rejects function responses above 4.5 MB
 _cache = {"at": 0, "value": None}
 DOU_SALARY_REPORTS = (("Літо 2026", "https://dou.ua/lenta/articles/salary-report-qa-summer-2026/"),
                       ("Літо 2025", "https://dou.ua/lenta/articles/salary-report-qa-summer-2025/"))
@@ -229,25 +228,40 @@ def vacancy(source, ext):
 
 
 # ------------------------------------------------------------------------------------------------ downloads
-def _dataset(name, f):
-    c = corpus()
-    keys = {(r["source"], r["id"]) for r in c["rows"] if r["qa_like"]} if f["qa_only"] else None
-    conn = connect()
-    try:
-        return export.dataset(conn, name, c["rows"], f["start"], f["end"], f["sources"], keys)
-    finally:
-        conn.close()
+def _qa_keys(c, f):
+    return {(r["source"], r["id"]) for r in c["rows"] if r["qa_like"]} if f["qa_only"] else None
 
 
 def _file(body, mimetype, filename):
-    if os.environ.get("VERCEL") and len(body) > MAX_BODY:
-        abort(413, "Файл завеликий для хостингу (понад 4,4 МБ): звузьте період або джерела.")
+    """`body` is bytes or an iterator of byte chunks (streamed, so the size is not limited by the host's response cap)."""
     return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
-def _csv(name, cols, rows, f):
-    label = f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
-    return _file(export.to_csv(cols, rows), "text/csv", f"qa_skills_{name}_{label}.csv")
+def _streamed(make, conn):
+    """Start a streamed download that owns `conn`. The first chunk is produced before the response starts, so a failing
+    query is a 500 and not a silently truncated file; the connection is closed when the stream ends or is dropped."""
+    try:
+        it = make()
+        first = next(it)
+    except BaseException:
+        conn.close()
+        raise
+
+    def chunks():
+        try:
+            yield first
+            yield from it
+        finally:
+            conn.close()
+    return chunks()
+
+
+def _label():
+    return f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
+
+
+def _csv(name, cols, rows):
+    return _file(export.to_csv(cols, rows), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
 
 def _meta(c, f):
@@ -261,7 +275,11 @@ def export_page():
     f = filters()
     counts = {}
     if request.args.get("from") or request.args.get("to"):
-        counts = {n: len(_dataset(n, f)[1]) for n in export.DATASETS}
+        c, conn = corpus(), connect()
+        try:
+            counts = {n: export.count(conn, n, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f)) for n in export.DATASETS}
+        finally:
+            conn.close()
     return render_template("export.html", datasets=export.DATASETS, tables=list(export.TABLES), counts=counts, sources=export.SOURCES,
                            chosen=f["sources"])
 
@@ -270,29 +288,27 @@ def export_page():
 def export_csv(name):
     if name not in export.DATASETS:
         abort(404)
-    f = filters()
-    return _csv(name, *_dataset(name, f), f)
+    f, c, conn = filters(), corpus(), connect()
+
+    def rows():
+        cols, data_rows = export.dataset(conn, name, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), stream=True)
+        return export.csv_chunks(cols, data_rows)
+    return _file(_streamed(rows, conn), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
 
 @app.route("/export/all.zip")
 def export_zip():
-    f, c = filters(), corpus()
-    keys = {(r["source"], r["id"]) for r in c["rows"] if r["qa_like"]} if f["qa_only"] else None
-    conn = connect()
-    try:
-        body = export.bundle(conn, c["rows"], f["start"], f["end"], f["sources"], keys, _meta(c, f))
-    finally:
-        conn.close()
-    label = f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
-    return _file(body, "application/zip", f"qa_skills_{label}.zip")
+    f, c, conn = filters(), corpus(), connect()
+    zipped = _streamed(lambda: export.bundle(conn, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), _meta(c, f)), conn)
+    return _file(zipped, "application/zip", f"qa_skills_{_label()}.zip")
 
 
 @app.route("/table/<name>.csv")
 def table_csv(name):
     if name not in export.TABLES:
         abort(404)
-    _c, f, rows = scoped()
-    return _csv(name, *export.TABLES[name](rows), f)
+    _c, _f, rows = scoped()
+    return _csv(name, *export.TABLES[name](rows))
 
 
 @app.route("/report")
@@ -309,5 +325,4 @@ def report_pdf():
     c, f = corpus(), filters()
     rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
-    label = f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
-    return _file(report.build(rows, c["coverage"], _meta(c, f)), "application/pdf", f"qa_skills_report_{label}.pdf")
+    return _file(report.build(rows, c["coverage"], _meta(c, f)), "application/pdf", f"qa_skills_report_{_label()}.pdf")

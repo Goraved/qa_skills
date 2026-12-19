@@ -32,7 +32,7 @@ Import the repository with the Flask preset and the repository root as the root 
 - `UI_PASSWORD`: the site holds raw vacancy texts, so it is private. It asks for HTTP Basic auth with this password (any user name),
   and answers 503 on Vercel when the password is not set.
 
-Responses above 4.4 MB (a very long export period) are refused on Vercel; narrow the period.
+CSV and ZIP exports are streamed from server-side database cursors, so their size is not limited by Vercel's 4.5 MB response cap.
 
 ## The previous version
 

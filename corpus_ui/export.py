@@ -6,6 +6,7 @@ phone numbers when stored; this is still the raw layer of a third-party site: ke
 """
 import csv
 import io
+import itertools
 import json
 import zipfile
 from datetime import UTC, date, datetime, timedelta
@@ -13,6 +14,7 @@ from datetime import UTC, date, datetime, timedelta
 from corpus_ui import stats
 
 SOURCES = ("dou", "djinni", "robota")
+_cursor_ids = itertools.count()
 _FORMULA = ("=", "+", "-", "@")
 _LATEST_DICT = "(select dict_version from skill_dictionary_versions order by loaded_at desc limit 1)"
 _ACTIVE = ("l.first_seen_at < %(to)s and l.last_seen_at >= %(frm)s and (%(src)s::text[] is null "
@@ -45,20 +47,41 @@ def cell(value):
     return value
 
 
-def to_csv(columns, rows) -> bytes:
+def csv_chunks(columns, rows, size=65536):
+    """The CSV as byte chunks of about `size` characters, so a large export never sits in memory whole."""
     out = io.StringIO()
     out.write("﻿")   # BOM: spreadsheets otherwise read UTF-8 Ukrainian text as Latin-1
     w = csv.writer(out)
     w.writerow(columns)
     for row in rows:
         w.writerow([cell(v) for v in row])
-    return out.getvalue().encode("utf-8")
+        if out.tell() >= size:
+            yield out.getvalue().encode("utf-8")
+            out.seek(0)
+            out.truncate()
+    yield out.getvalue().encode("utf-8")
 
 
-def _sql(conn, query, start, end, sources):
-    cur = conn.execute(query, {"frm": start, "to": end or datetime(9999, 1, 1, tzinfo=UTC),
-                               "src": list(sources) if sources else None})
-    return [d.name for d in cur.description], cur.fetchall()
+def to_csv(columns, rows) -> bytes:
+    return b"".join(csv_chunks(columns, rows))
+
+
+def _sql(conn, query, start, end, sources, stream=False):
+    params = {"frm": start, "to": end or datetime(9999, 1, 1, tzinfo=UTC), "src": list(sources) if sources else None}
+    if not stream:
+        cur = conn.execute(query, params)
+        return [d.name for d in cur.description], cur.fetchall()
+    cur = conn.cursor(name=f"export_{next(_cursor_ids)}")     # server-side cursor: rows arrive in batches, memory stays flat
+    cur.itersize = 500
+    cur.execute(query, params)
+    return [d.name for d in cur.description], _drain(cur)
+
+
+def _drain(cur):
+    try:
+        yield from cur
+    finally:
+        cur.close()
 
 
 def listings(conn, rows, start, end, sources):
@@ -145,18 +168,32 @@ DATASETS = {
 }
 
 
-def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None):
-    """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope."""
+def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=False):
+    """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope.
+    With `stream` the rows are a lazy iterator over a server-side cursor; the caller must stay inside the transaction."""
     start = start or datetime(1970, 1, 1, tzinfo=UTC)
     if name == "listings":
         cols, rows = listings(conn, corpus_rows, start, end, sources)
         keyed = cols.index("source"), cols.index("external_id")
     else:
-        cols, rows = _sql(conn, DATASETS[name][2], start, end, sources)
+        cols, rows = _sql(conn, DATASETS[name][2], start, end, sources, stream)
         keyed = (cols.index("source"), cols.index("external_id")) if "external_id" in cols else None
     if qa_keys is not None and keyed:
-        rows = [r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys]
+        pick = (r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys)
+        rows = pick if stream else list(pick)
     return cols, rows
+
+
+def count(conn, name, corpus_rows, start, end, sources, qa_keys=None):
+    """Rows of a dataset without pulling its texts: SQL datasets keyed by listing send only (source, external_id)."""
+    query = DATASETS[name][2]
+    if query is None:
+        return len(dataset(conn, name, corpus_rows, start, end, sources, qa_keys)[1])
+    start = start or datetime(1970, 1, 1, tzinfo=UTC)
+    if "external_id" not in query:
+        return _sql(conn, f"select count(*) as n from ({query}) q", start, end, sources)[1][0][0]
+    rows = _sql(conn, f"select source, external_id from ({query}) q", start, end, sources)[1]
+    return sum(1 for s, e in rows if qa_keys is None or (s, e) in qa_keys)
 
 
 # ------------------------------------------------- the tables shown on the analytics pages, one CSV each
@@ -230,22 +267,56 @@ def table_csv(name, rows):
     return to_csv(*TABLES[name](rows))
 
 
+class _Sink(io.RawIOBase):
+    """A write-only buffer that cannot seek: ZipFile then writes entries as a stream (with data descriptors), and the
+    caller hands out whatever was written so far."""
+
+    def __init__(self):
+        self.parts, self.pos = [], 0
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.parts.append(bytes(b))
+        self.pos += len(b)
+        return len(b)
+
+    def tell(self):
+        return self.pos
+
+    def drain(self):
+        data, self.parts = b"".join(self.parts), []
+        return data
+
+
+def _counted(rows, counts, key):
+    for r in rows:
+        counts[key] += 1
+        yield r
+
+
 def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
-    """Everything for the period in one zip: the six raw datasets, the analytics tables and a README."""
+    """Everything for the period as one zip, produced as byte chunks: the six raw datasets (read through server-side
+    cursors), the analytics tables and a README with the row counts."""
     scoped = [r for r in stats.filter_period(corpus_rows, start, end) if (not sources or r["source"] in sources)
               and (qa_keys is None or (r["source"], r["id"]) in qa_keys)]
-    out, counts = io.BytesIO(), {}
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    sink, counts = _Sink(), {}
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as z:
         for name in DATASETS:
-            cols, rows = dataset(conn, name, corpus_rows, start, end, sources, qa_keys)
-            counts[f"raw/{name}.csv"] = len(rows)
-            z.writestr(f"raw/{name}.csv", to_csv(cols, rows))
+            cols, rows = dataset(conn, name, corpus_rows, start, end, sources, qa_keys, stream=True)
+            counts[key := f"raw/{name}.csv"] = 0
+            with z.open(key, "w") as f:
+                for chunk in csv_chunks(cols, _counted(rows, counts, key)):
+                    f.write(chunk)
+                    if data := sink.drain():
+                        yield data
         for name, build in TABLES.items():
             cols, rows = build(scoped)
             counts[f"analytics/{name}.csv"] = len(rows)
             z.writestr(f"analytics/{name}.csv", to_csv(cols, rows))
         z.writestr("README.txt", readme(meta, counts))
-    return out.getvalue()
+    yield sink.drain()
 
 
 def readme(meta, counts):
