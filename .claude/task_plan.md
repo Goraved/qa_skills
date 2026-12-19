@@ -14,6 +14,7 @@
 - Vercel: змінні `DATABASE_URL` (Sensitive) і `UI_PASSWORD`; гілка master; секрет `DATABASE_URL` у GitHub для collect/health.
 
 ### Done
+- uv + `pyproject.toml` + `uv.lock` (залежності зафіксовано, ruff налаштований у pyproject); `requirements.txt` для Vercel експортується з lock хуком `uv-export`; CI ставить залежності через `uv sync --locked`.
 - Хуки pre-commit на кожен коміт (гілки, AST, ruff, djLint, тести на справжньому Postgres); CI перевіряє те саме.
 
 ### Not done / next

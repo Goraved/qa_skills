@@ -65,7 +65,7 @@ def content_hash(title: str, description: str) -> str:
 def _parse_date(value: str):
     try:
         return parsedate_to_datetime(value) if value else None
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -164,5 +164,5 @@ def parse_response(source: str, body: str) -> list[Item]:
 def _naive(value):
     try:
         return datetime.fromisoformat(value) if value else None
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None

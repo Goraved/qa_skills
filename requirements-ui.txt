@@ -1,3 +1,0 @@
--r requirements-collector.txt
-flask>=3
-reportlab>=4

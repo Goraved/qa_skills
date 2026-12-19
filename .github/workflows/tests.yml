@@ -27,12 +27,13 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.15"
-      - run: pip install -r requirements.txt pytest ruff djlint==1.36.4
+          enable-cache: true
+      - run: uv sync --locked
       # the same checks as the local pre-commit hooks (the branch guards are local only)
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: djlint --profile=jinja --lint corpus_ui/templates
-      - run: python -m pytest tests -q
+      - run: uv lock --check
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run djlint --lint corpus_ui/templates
+      - run: uv run pytest tests -q

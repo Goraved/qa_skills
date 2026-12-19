@@ -561,19 +561,23 @@ def test_exports_never_contain_recruiter_contacts(conn, tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ deployment: gate, favicon, entrypoint, dependency lists
-def _reqs(name):
-    lines = [x.strip() for x in Path(name).read_text(encoding="utf-8").splitlines()]
-    out = set()
-    for line in lines:
-        if line.startswith("-r "):
-            out |= _reqs(line[3:])
-        elif line and not line.startswith("#"):
-            out.add(line)
-    return out
+def _pinned(name="requirements.txt"):
+    """Package name -> version for every `name==x.y` line of a pip requirements file."""
+    pins = re.findall(
+        r"^([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?==([^\s;]+)", Path(name).read_text(encoding="utf-8"), re.MULTILINE
+    )
+    return {n.lower().replace("_", "-"): v for n, v in pins}
 
 
-def test_vercel_requirements_match_the_ui_and_collector_lists():
-    assert _reqs("requirements.txt") == _reqs("requirements-ui.txt")  # Vercel reads requirements.txt only
+def test_vercel_requirements_pin_what_pyproject_declares_and_nothing_from_dev():
+    import tomllib
+
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    declared = {re.split(r"[\[<>=!~ ]", d)[0].lower().replace("_", "-") for d in project["project"]["dependencies"]}
+    dev = {re.split(r"[\[<>=!~ ]", d)[0].lower() for d in project["dependency-groups"]["dev"]}
+    pins = _pinned()  # Vercel reads requirements.txt only; `uv export` writes it from uv.lock
+    assert declared <= pins.keys(), declared - pins.keys()
+    assert not dev & pins.keys(), dev & pins.keys()
     assert Path(".python-version").read_text().strip() == "3.15"
 
 

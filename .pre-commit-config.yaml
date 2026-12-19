@@ -26,6 +26,14 @@ repos:
         pass_filenames: false
         always_run: true
 
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 0.14.0
+    hooks:
+      # uv.lock must match pyproject.toml, and requirements.txt (read by Vercel) must match uv.lock.
+      - id: uv-lock
+      - id: uv-export
+        args: [ --no-dev, --no-hashes, --no-emit-project, --output-file=requirements.txt ]
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:

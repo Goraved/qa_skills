@@ -17,14 +17,16 @@ and exports. Skills are found by a hand-maintained dictionary with a quoted piec
 ## Run locally
 
 ```bash
-uv venv --python 3.15 && uv pip install -r requirements-dev.txt && .venv/bin/pre-commit install
+uv sync && uv run pre-commit install   # .venv from uv.lock, then the git hooks
 export DATABASE_URL=...            # a Postgres URL; never commit it
-.venv/bin/python -m collector.run  # one collection pass
-.venv/bin/python -m corpus_ui      # UI on http://127.0.0.1:5055
-.venv/bin/python .pre-commit-scripts/run_tests.py   # starts a throwaway Postgres itself (needs initdb on PATH) or uses TEST_DATABASE_URL
+uv run python -m collector.run  # one collection pass
+uv run python -m corpus_ui      # UI on http://127.0.0.1:5055
+uv run python .pre-commit-scripts/run_tests.py   # starts a throwaway Postgres itself (needs initdb on PATH) or uses TEST_DATABASE_URL
 ```
 
-Every commit runs the hooks in `.pre-commit-config.yaml`: no direct commit or push to `master`/`main`/`dev`, Python AST check, ruff lint and format, djLint on the templates and the whole test suite on a real Postgres (it never skips). `--no-verify` is the emergency bypass.
+Every commit runs the hooks in `.pre-commit-config.yaml`: no direct commit or push to `master`/`main`/`dev`, `uv.lock` in sync with `pyproject.toml` and `requirements.txt` (which Vercel reads) exported from it, Python AST check, ruff lint and format, djLint on the templates and the whole test suite on a real Postgres (it never skips). `--no-verify` is the emergency bypass.
+
+Dependencies live in `pyproject.toml` and are locked in `uv.lock`: add one with `uv add <pkg>` (dev tools with `uv add --dev <pkg>`). The hook re-exports `requirements.txt` for Vercel; never edit it by hand.
 
 ## Deploy (Vercel)
 
