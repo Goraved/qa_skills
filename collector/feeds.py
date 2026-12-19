@@ -1,4 +1,5 @@
 """Parse DOU / Djinni RSS into plain Item records and compute stable hashes."""
+
 import hashlib
 import html
 import json
@@ -33,9 +34,9 @@ class Item:
     from_list: bool = False
     # a date whose meaning/time zone the source does not state is kept as seen, never turned into published_at
     source_date_raw: str | None = None
-    source_date_value: datetime | None = None   # naive (no time zone)
+    source_date_value: datetime | None = None  # naive (no time zone)
     source_date_semantics: str | None = None
-    redaction_count: int = 0                    # emails/phones removed from raw_xml before storing
+    redaction_count: int = 0  # emails/phones removed from raw_xml before storing
 
 
 _ID_PATTERNS = {
@@ -123,19 +124,36 @@ def parse_robota(body: str) -> list[Item]:
         raw = json.dumps(clean, ensure_ascii=False, sort_keys=True)
         stamp = doc.get("date")
         # content_hash ignores date/hot/badges, which change on refresh; salary and city are real content
-        content = "\n".join([normalize_text(title), normalize_text(snippet), str(doc.get("salaryFrom")),
-                             str(doc.get("salaryTo")), str(doc.get("cityName"))])
-        items.append(Item(
-            source="robota", external_id=vacancy_id, url=f"https://api.rabota.ua/vacancy?id={vacancy_id}",
-            title=title, company_slug=str(doc["notebookId"]) if doc.get("notebookId") else None,
-            published_at=None, description=snippet, raw_xml=raw,
-            raw_payload_hash=hashlib.sha256(original.encode()).hexdigest(),
-            content_hash=hashlib.sha256(content.encode()).hexdigest(),
-            # `date` may be publication or refresh time and has no time zone: keep it raw, and log it per run so
-            # its behaviour over time can settle the question
-            observation={"payload": {"date": stamp}} if stamp else None,
-            source_date_raw=stamp, source_date_value=_naive(stamp),
-            source_date_semantics="unknown" if stamp else None, redaction_count=redacted))
+        content = "\n".join(
+            [
+                normalize_text(title),
+                normalize_text(snippet),
+                str(doc.get("salaryFrom")),
+                str(doc.get("salaryTo")),
+                str(doc.get("cityName")),
+            ]
+        )
+        items.append(
+            Item(
+                source="robota",
+                external_id=vacancy_id,
+                url=f"https://api.rabota.ua/vacancy?id={vacancy_id}",
+                title=title,
+                company_slug=str(doc["notebookId"]) if doc.get("notebookId") else None,
+                published_at=None,
+                description=snippet,
+                raw_xml=raw,
+                raw_payload_hash=hashlib.sha256(original.encode()).hexdigest(),
+                content_hash=hashlib.sha256(content.encode()).hexdigest(),
+                # `date` may be publication or refresh time and has no time zone: keep it raw, and log it per run so
+                # its behaviour over time can settle the question
+                observation={"payload": {"date": stamp}} if stamp else None,
+                source_date_raw=stamp,
+                source_date_value=_naive(stamp),
+                source_date_semantics="unknown" if stamp else None,
+                redaction_count=redacted,
+            )
+        )
     return items
 
 

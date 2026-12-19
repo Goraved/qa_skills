@@ -13,21 +13,31 @@ from tests.collector.helpers import FakeFetcher, make_feed
 from tests.collector.test_robota import body
 
 
-@pytest.mark.parametrize("text", [
-    "Пишіть на hr.team+qa@example.com будь ласка",
-    "Телефон: +38 (050) 123-45-67 або 050 123 45 67",
-    "дзвоніть +380501234567",
-    "(044) 123-45-67",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Пишіть на hr.team+qa@example.com будь ласка",
+        "Телефон: +38 (050) 123-45-67 або 050 123 45 67",
+        "дзвоніть +380501234567",
+        "(044) 123-45-67",
+    ],
+)
 def test_contacts_are_replaced(text):
     clean, n = redact_text(text)
     assert n >= 1 and "@" not in clean and "123" not in clean and "[" in clean
 
 
-@pytest.mark.parametrize("text", [
-    "Зарплата $1000–2000 або від 40 000 грн", "2026-12-19 12:32", "Досвід 0.5-1 року", "id 11399026 lat 50.450100",
-    "Python 3.12, 5+ years", "ISTQB 2018.1 and 1234567890",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Зарплата $1000–2000 або від 40 000 грн",
+        "2026-12-19 12:32",
+        "Досвід 0.5-1 року",
+        "id 11399026 lat 50.450100",
+        "Python 3.12, 5+ years",
+        "ISTQB 2018.1 and 1234567890",
+    ],
+)
 def test_ordinary_numbers_are_kept(text):
     assert redact_text(text) == (text, 0)
 

@@ -6,6 +6,7 @@
 Every found skill keeps evidence (the surrounding text). dict_version is a hash of skills.yaml, so any edit to the
 dictionary re-analyses the stored texts; older analyses stay and `vacancy_skills_current` shows the latest version.
 """
+
 import hashlib
 import html
 import json
@@ -24,11 +25,49 @@ from collector.feeds import normalize_text
 
 DICTIONARY = Path(__file__).with_name("skills.yaml")
 CATEGORIES = {
-    "language", "web_automation", "mobile_automation", "mobile_tool", "test_framework", "bdd", "api_tool", "protocol",
-    "perf_tool", "ci_cd", "build_tool", "vcs", "infra", "cloud", "device_cloud", "os", "database", "messaging",
-    "observability", "web_basics", "network", "embedded", "compliance", "business_systems", "office_tools", "analytics",
-    "domain_knowledge", "collaboration", "dev_framework", "issue_tracking", "test_management", "documentation", "debug_tool", "security",
-    "testing_type", "process", "methodology", "certification", "architecture", "ai_usage", "ai_testing", "ai_mention", "ml",
+    "language",
+    "web_automation",
+    "mobile_automation",
+    "mobile_tool",
+    "test_framework",
+    "bdd",
+    "api_tool",
+    "protocol",
+    "perf_tool",
+    "ci_cd",
+    "build_tool",
+    "vcs",
+    "infra",
+    "cloud",
+    "device_cloud",
+    "os",
+    "database",
+    "messaging",
+    "observability",
+    "web_basics",
+    "network",
+    "embedded",
+    "compliance",
+    "business_systems",
+    "office_tools",
+    "analytics",
+    "domain_knowledge",
+    "collaboration",
+    "dev_framework",
+    "issue_tracking",
+    "test_management",
+    "documentation",
+    "debug_tool",
+    "security",
+    "testing_type",
+    "process",
+    "methodology",
+    "certification",
+    "architecture",
+    "ai_usage",
+    "ai_testing",
+    "ai_mention",
+    "ml",
 }
 EVIDENCE_PAD = 50
 STOP_PAD = 25
@@ -36,12 +75,12 @@ STOP_PAD = 25
 # Heading-like words; a match belongs to the nearest marker before it. Heuristic (method section_v1): unmeasured.
 _SECTION_MARKERS = {
     "nice_to_have": r"буде плюсом|будуть плюсом|буде перевагою|будет плюсом|nice[- ]to[- ]have|would be a plus|is a plus|"
-                    r"as a plus|will be a plus|бажано|було б плюсом|бонусом|preferred|a bonus",
+    r"as a plus|will be a plus|бажано|було б плюсом|бонусом|preferred|a bonus",
     "requirements": r"вимоги|requirements|must[- ]have|ми очікуємо|очікуємо від|what we expect|what you(?:'ll| will) need|"
-                    r"qualifications|we are looking for|your profile|ти маєш|ви маєте|від кандидата|необхідні навички|"
-                    r"required skills|candidate profile",
+    r"qualifications|we are looking for|your profile|ти маєш|ви маєте|від кандидата|необхідні навички|"
+    r"required skills|candidate profile",
     "responsibilities": r"обов['’ʼ]язки|responsibilities|what you(?:'ll| will) do|ваші задачі|твої задачі|завдання|"
-                        r"your role|duties|що потрібно робити|вам доведеться|ти будеш|ви будете",
+    r"your role|duties|що потрібно робити|вам доведеться|ти будеш|ви будете",
     "offer": r"ми пропонуємо|we offer|what we offer|умови роботи|benefits|пропонуємо|можливості для вас|why join us",
     "company": r"про компанію|about us|about the company|who we are|хто ми|про нас",
 }
@@ -87,8 +126,15 @@ def load_dictionary(path: Path = DICTIONARY) -> Dictionary:
             if seen.setdefault(key, name) != name:
                 raise ValueError(f"alias {alias!r} belongs to both {seen[key]!r} and {name!r}")
         sensitive = entry.get("case") == "s"
-        skills.append(Skill(name, cat, tuple(aliases), tuple(alias_regex(a, sensitive) for a in aliases),
-                            tuple(re.compile(s) for s in entry.get("stop", []))))
+        skills.append(
+            Skill(
+                name,
+                cat,
+                tuple(aliases),
+                tuple(alias_regex(a, sensitive) for a in aliases),
+                tuple(re.compile(s) for s in entry.get("stop", [])),
+            )
+        )
     return Dictionary(hashlib.sha256(raw).hexdigest()[:12], tuple(skills))
 
 
@@ -117,17 +163,22 @@ def find_matches(text: str, dictionary: Dictionary, default_section: str | None 
         for pattern in skill.patterns:
             for m in pattern.finditer(text):
                 lo = max(0, m.start() - STOP_PAD)
-                window = text[lo:m.end() + STOP_PAD]
+                window = text[lo : m.end() + STOP_PAD]
                 # a stop context counts only if it covers this very hit, not a neighbouring one
-                if any(lo + s.start() < m.end() and m.start() < lo + s.end()
-                       for stop in skill.stops for s in stop.finditer(window)):
+                if any(
+                    lo + s.start() < m.end() and m.start() < lo + s.end()
+                    for stop in skill.stops
+                    for s in stop.finditer(window)
+                ):
                     continue
                 raw.append((skill, m.start(), m.end()))
     # a hit inside a longer hit is part of it: "GitHub" in "GitHub Actions", "WebDriver" in "Selenium WebDriver"
-    kept = [(sk, s, e) for sk, s, e in raw if not any(os_ <= s and e <= oe and (oe - os_) > (e - s) for _o, os_, oe in raw)]
+    kept = [
+        (sk, s, e) for sk, s, e in raw if not any(os_ <= s and e <= oe and (oe - os_) > (e - s) for _o, os_, oe in raw)
+    ]
     out = []
     for sk, s, e in kept:
-        ev = text[max(0, s - EVIDENCE_PAD):e + EVIDENCE_PAD].strip()
+        ev = text[max(0, s - EVIDENCE_PAD) : e + EVIDENCE_PAD].strip()
         out.append(Match(sk, s, e, default_section or _section_at(text, s, markers), ev))
     return sorted(out, key=lambda m: m.start)
 
@@ -154,12 +205,18 @@ def choose_text(payload: str, detail_description: str | None) -> tuple[str, str]
 # ---------------------------------------------------------------- database
 def sync_dictionary(conn, dictionary: Dictionary) -> dict[str, int]:
     with conn.cursor() as cur:
-        cur.execute("insert into skill_dictionary_versions(dict_version, skill_count) values (%s, %s) "
-                    "on conflict (dict_version) do nothing", (dictionary.version, len(dictionary.skills)))
+        cur.execute(
+            "insert into skill_dictionary_versions(dict_version, skill_count) values (%s, %s) "
+            "on conflict (dict_version) do nothing",
+            (dictionary.version, len(dictionary.skills)),
+        )
         for s in dictionary.skills:
-            cur.execute("insert into skills(name, category, aliases, active) values (%s,%s,%s,true) "
-                        "on conflict (name) do update set category = excluded.category, aliases = excluded.aliases, "
-                        "active = true", (s.name, s.category, Jsonb(list(s.aliases))))
+            cur.execute(
+                "insert into skills(name, category, aliases, active) values (%s,%s,%s,true) "
+                "on conflict (name) do update set category = excluded.category, aliases = excluded.aliases, "
+                "active = true",
+                (s.name, s.category, Jsonb(list(s.aliases))),
+            )
         cur.execute("update skills set active = false where name <> all(%s)", ([s.name for s in dictionary.skills],))
         cur.execute("select name, skill_id from skills")
         ids = dict(cur.fetchall())
@@ -167,19 +224,24 @@ def sync_dictionary(conn, dictionary: Dictionary) -> dict[str, int]:
     return ids
 
 
-_VERSIONS = ("select l.source, l.external_id, l.current_hash, l.title, r.payload, d.payload->>'description' "
-             "from listings l join raw_items r on r.source = l.source and r.external_id = l.external_id "
-             "and r.content_hash = l.current_hash "
-             "left join listing_details d on d.source = l.source and d.external_id = l.external_id "
-             "and d.for_content_hash = l.current_hash")
+_VERSIONS = (
+    "select l.source, l.external_id, l.current_hash, l.title, r.payload, d.payload->>'description' "
+    "from listings l join raw_items r on r.source = l.source and r.external_id = l.external_id "
+    "and r.content_hash = l.current_hash "
+    "left join listing_details d on d.source = l.source and d.external_id = l.external_id "
+    "and d.for_content_hash = l.current_hash"
+)
 
 
 def pending(conn, version: str):
     with conn.cursor() as cur:
         # also redo a listing analysed from a truncated search snippet once its full description has been fetched
-        cur.execute(_VERSIONS + " where not exists (select 1 from vacancy_text_analysis a where a.source = l.source "
-                    "and a.external_id = l.external_id and a.content_hash = l.current_hash and a.dict_version = %s "
-                    "and not (a.text_source = 'snippet' and d.payload->>'description' is not null))", (version,))
+        cur.execute(
+            _VERSIONS + " where not exists (select 1 from vacancy_text_analysis a where a.source = l.source "
+            "and a.external_id = l.external_id and a.content_hash = l.current_hash and a.dict_version = %s "
+            "and not (a.text_source = 'snippet' and d.payload->>'description' is not null))",
+            (version,),
+        )
         rows = cur.fetchall()
     conn.commit()  # end the read transaction, so each listing below is its own committed transaction
     return rows
@@ -195,18 +257,25 @@ def analyze(conn, dictionary: Dictionary) -> Counter:
             g = groups.setdefault((m.skill.name, m.section), [0, m])
             g[0] += 1
         with conn.transaction(), conn.cursor() as cur:
-            for table in ("vacancy_skills", "vacancy_text_analysis"):   # replace an earlier, snippet-based analysis
-                cur.execute(f"delete from {table} where source = %s and external_id = %s and content_hash = %s "
-                            "and dict_version = %s", (source, ext, chash, dictionary.version))
+            for table in ("vacancy_skills", "vacancy_text_analysis"):  # replace an earlier, snippet-based analysis
+                cur.execute(
+                    f"delete from {table} where source = %s and external_id = %s and content_hash = %s "
+                    "and dict_version = %s",
+                    (source, ext, chash, dictionary.version),
+                )
             cur.executemany(
                 "insert into vacancy_skills(source, external_id, content_hash, dict_version, skill_id, section, "
                 "mentions, evidence, char_start) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
-                [(source, ext, chash, dictionary.version, ids[name], section, n, m.evidence, m.start)
-                 for (name, section), (n, m) in groups.items()])
+                [
+                    (source, ext, chash, dictionary.version, ids[name], section, n, m.evidence, m.start)
+                    for (name, section), (n, m) in groups.items()
+                ],
+            )
             cur.execute(
                 "insert into vacancy_text_analysis(source, external_id, content_hash, dict_version, text_source, "
                 "text_chars, skills_found) values (%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
-                (source, ext, chash, dictionary.version, text_source, len(text), len({n for n, _ in groups})))
+                (source, ext, chash, dictionary.version, text_source, len(text), len({n for n, _ in groups})),
+            )
         stats["analyzed"] += 1
         stats["with_skills"] += bool(groups)
     return stats
@@ -229,11 +298,14 @@ def candidates(conn, dictionary: Dictionary, top: int = 80):
                 continue
             (seen if tok != tok.lower() else seen_lower).add(tok)
             if tok != tok.lower():
-                examples.setdefault(tok, text[max(0, m.start() - 40):m.end() + 40])
+                examples.setdefault(tok, text[max(0, m.start() - 40) : m.end() + 40])
         docs.update(seen)
         lower_docs.update(t.capitalize() for t in seen_lower)
-    rows = [(tok, n, examples[tok]) for tok, n in docs.items()
-            if lower_docs.get(tok.capitalize(), 0) <= n * 0.2 and (re.search(r"[A-Z].*[A-Z0-9+#.]|[0-9+#]", tok) or n >= 5)]
+    rows = [
+        (tok, n, examples[tok])
+        for tok, n in docs.items()
+        if lower_docs.get(tok.capitalize(), 0) <= n * 0.2 and (re.search(r"[A-Z].*[A-Z0-9+#.]|[0-9+#]", tok) or n >= 5)
+    ]
     return sorted(rows, key=lambda r: -r[1])[:top]
 
 

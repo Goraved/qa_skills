@@ -5,7 +5,8 @@ def add_run(conn, seen, status="ok", hours_ago=1):
     conn.execute(
         "insert into collection_runs(status, items_seen, finished_at, started_at) "
         "values (%s, %s, now() - make_interval(hours => %s), now() - make_interval(hours => %s))",
-        (status, seen, hours_ago, hours_ago + 1))
+        (status, seen, hours_ago, hours_ago + 1),
+    )
     conn.commit()
 
 

@@ -16,28 +16,37 @@ def names(text, **kw):
     return {m.skill.name for m in find_matches(text, DICT, **kw)}
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("We use Java and JavaScript with Selenium WebDriver", {"Java", "JavaScript", "Selenium"}),
-    ("Go-to-market strategy; go to the website; Go live in May", set()),
-    ("Experience with Go (Golang) services", {"Go"}),
-    ("Git, GitHub and GitLab CI", {"Git", "GitHub", "GitLab CI"}),
-    ("PostgreSQL, NoSQL and PL/SQL", {"PostgreSQL", "SQL", "NoSQL"}),
-    ("мануальне тестування та автоматизація тестування API", {"Manual testing", "Test automation", "API testing"}),
-    ("C++ and C# developers, .NET Core", {"C++", "C#", ".NET"}),
-    ("Postman, k6, JMeter and REST Assured", {"Postman", "k6", "JMeter", "REST Assured"}),
-    ("Azure DevOps pipelines", {"Azure DevOps"}),
-    ("We use ChatGPT and GitHub Copilot", {"ChatGPT", "GitHub Copilot"}),
-    ("Spring is coming, swift response, SWIFT codes", set()),
-    ("Payments and SWIFT transfers", {"Payments / banking"}),
-    ("RAG status is green; RAG pipelines for LLM evaluation", {"RAG", "LLM"}),
-    ("Node.js and TypeScript, not Node", {"Node.js", "TypeScript"}),
-    ("Знання теорії тестування та клієнт-серверної архітектури", {"Client-server architecture", "Testing theory"}),
-    ("Участь у польових випробуваннях БПЛА, робота з осцилографом", {"Field testing", "Measurement equipment", "UAV"}),
-    ("HIPAA and GDPR, ISO 9001, TMS (TestRail)", {"Regulatory compliance", "Quality management systems", "Test management tools", "TestRail"}),
-    ("Quality control; Red Team operations", {"Quality control", "Offensive security"}),
-    ("Google Play and the App Store; Excel or Google Sheets", {"App stores", "Spreadsheets"}),
-    ("The Fourth Law of robotics is not a tool", set()),
-])
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("We use Java and JavaScript with Selenium WebDriver", {"Java", "JavaScript", "Selenium"}),
+        ("Go-to-market strategy; go to the website; Go live in May", set()),
+        ("Experience with Go (Golang) services", {"Go"}),
+        ("Git, GitHub and GitLab CI", {"Git", "GitHub", "GitLab CI"}),
+        ("PostgreSQL, NoSQL and PL/SQL", {"PostgreSQL", "SQL", "NoSQL"}),
+        ("мануальне тестування та автоматизація тестування API", {"Manual testing", "Test automation", "API testing"}),
+        ("C++ and C# developers, .NET Core", {"C++", "C#", ".NET"}),
+        ("Postman, k6, JMeter and REST Assured", {"Postman", "k6", "JMeter", "REST Assured"}),
+        ("Azure DevOps pipelines", {"Azure DevOps"}),
+        ("We use ChatGPT and GitHub Copilot", {"ChatGPT", "GitHub Copilot"}),
+        ("Spring is coming, swift response, SWIFT codes", set()),
+        ("Payments and SWIFT transfers", {"Payments / banking"}),
+        ("RAG status is green; RAG pipelines for LLM evaluation", {"RAG", "LLM"}),
+        ("Node.js and TypeScript, not Node", {"Node.js", "TypeScript"}),
+        ("Знання теорії тестування та клієнт-серверної архітектури", {"Client-server architecture", "Testing theory"}),
+        (
+            "Участь у польових випробуваннях БПЛА, робота з осцилографом",
+            {"Field testing", "Measurement equipment", "UAV"},
+        ),
+        (
+            "HIPAA and GDPR, ISO 9001, TMS (TestRail)",
+            {"Regulatory compliance", "Quality management systems", "Test management tools", "TestRail"},
+        ),
+        ("Quality control; Red Team operations", {"Quality control", "Offensive security"}),
+        ("Google Play and the App Store; Excel or Google Sheets", {"App stores", "Spreadsheets"}),
+        ("The Fourth Law of robotics is not a tool", set()),
+    ],
+)
 def test_golden_sentences(text, expected):
     assert names(text) == expected
 
@@ -61,8 +70,10 @@ def test_mentions_are_counted_per_skill_and_overlaps_collapse():
 
 
 def test_sections_follow_the_nearest_heading():
-    text = ("Responsibilities: write tests in Python. Requirements: Selenium and Jira. "
-            "Nice to have: Playwright. We offer: TestRail licence")
+    text = (
+        "Responsibilities: write tests in Python. Requirements: Selenium and Jira. "
+        "Nice to have: Playwright. We offer: TestRail licence"
+    )
     got = {m.skill.name: m.section for m in find_matches(text, DICT)}
     assert got["Python"] == "responsibilities" and got["Selenium"] == "requirements" and got["Jira"] == "requirements"
     assert got["Playwright"] == "nice_to_have" and got["TestRail"] == "offer"
@@ -71,7 +82,11 @@ def test_sections_follow_the_nearest_heading():
 
 
 def test_evidence_is_the_surrounding_text():
-    (m,) = [m for m in find_matches("Strong knowledge of Cypress for web E2E automation.", DICT) if m.skill.name == "Cypress"]
+    (m,) = [
+        m
+        for m in find_matches("Strong knowledge of Cypress for web E2E automation.", DICT)
+        if m.skill.name == "Cypress"
+    ]
     assert "knowledge of Cypress for web" in m.evidence
 
 
@@ -103,12 +118,14 @@ def test_analysis_is_stored_once_per_dictionary_version(conn, tmp_path):
     collected(conn, "<p>We need Python and Perl experience</p>")
     d1 = small_dictionary(tmp_path, "Python")
     assert analyze(conn, d1)["analyzed"] == 1
-    conn.rollback()   # whatever was not committed would vanish here
+    conn.rollback()  # whatever was not committed would vanish here
     assert conn.execute("select count(*) from vacancy_text_analysis").fetchone()[0] == 1
-    assert analyze(conn, d1)["analyzed"] == 0   # nothing pending the second time
-    row = conn.execute("select s.name, v.mentions, v.evidence, v.section from vacancy_skills v join skills s using (skill_id)").fetchone()
+    assert analyze(conn, d1)["analyzed"] == 0  # nothing pending the second time
+    row = conn.execute(
+        "select s.name, v.mentions, v.evidence, v.section from vacancy_skills v join skills s using (skill_id)"
+    ).fetchone()
     assert row[0] == "Python" and row[1] == 1 and "Python and Perl" in row[2] and row[3] == "unknown"
-    d2 = small_dictionary(tmp_path, "Python", "Perl")   # edited dictionary: new version, stored texts re-analysed
+    d2 = small_dictionary(tmp_path, "Python", "Perl")  # edited dictionary: new version, stored texts re-analysed
     assert d2.version != d1.version and analyze(conn, d2)["analyzed"] == 1
     assert conn.execute("select count(*) from vacancy_skills").fetchone()[0] == 3
     current = conn.execute("select count(*) from vacancy_skills_current").fetchone()[0]
@@ -129,9 +146,12 @@ def test_snippet_analysis_is_redone_when_the_full_description_arrives(conn, tmp_
     d = small_dictionary(tmp_path, "Python")
     assert analyze(conn, d)["analyzed"] == 1
     assert conn.execute("select text_source, skills_found from vacancy_text_analysis").fetchone() == ("snippet", 0)
-    assert analyze(conn, d)["analyzed"] == 0     # still only the snippet: nothing new to do
-    conn.execute("insert into listing_details(source, external_id, for_content_hash, payload) "
-                 "select source, external_id, current_hash, %s from listings", (Jsonb({"description": "We use Python daily"}),))
+    assert analyze(conn, d)["analyzed"] == 0  # still only the snippet: nothing new to do
+    conn.execute(
+        "insert into listing_details(source, external_id, for_content_hash, payload) "
+        "select source, external_id, current_hash, %s from listings",
+        (Jsonb({"description": "We use Python daily"}),),
+    )
     conn.commit()
     assert analyze(conn, d)["analyzed"] == 1
     assert conn.execute("select text_source, skills_found from vacancy_text_analysis").fetchone() == ("detail", 1)

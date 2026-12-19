@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% from "_m.html" import csv, empty_note with context %}
-{% block title %}Навички за рівнем{% endblock %}
-{% block head %}<h1>Навички за рівнем</h1><p class="lede">Частка вакансій певного рівня, де згадано навичку. Рівень береться з назви: {{ t.total - t.unlabelled }} із {{ t.total }} вакансій його вказують.</p>{% endblock %}
-{% block actions %}{{ csv('levels') }}{% endblock %}
+{% block title %}Навички за рівнем{% endblock title %}
+{% block head %}<h1>Навички за рівнем</h1>
+<p class="lede">Частка вакансій певного рівня, де згадано навичку. Рівень береться з назви: {{ t.total - t.unlabelled }} із {{ t.total }} вакансій його вказують.</p>{% endblock head %}
+{% block actions %}{{ csv('levels') }}{% endblock actions %}
 {% block body %}
 {{ empty_note(t.rows) }}
 {% if t.rows %}
@@ -13,7 +14,7 @@
 <div class="toolbar"><div><label class="small mut" for="q">Пошук у таблиці</label><br><input id="q" type="search" data-filter="lv-t"></div><p class="small mut" id="lv-t-count" aria-live="polite"></p></div>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Таблиця навичок за рівнем"><table class="sortable" id="lv-t">
  <caption>Колір клітинки — частка. Колонки рівнів не підсумовуються: вакансії без рівня в назві в них не враховані.</caption>
- <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Усі</th>{% for lv, n in t.levels %}<th scope="col" class="n">{{ lv }}<br><span class="mut" style="font-weight:400">n={{ n }}</span></th>{% endfor %}</tr></thead>
+ <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Усі</th>{% for lv, n in t.levels %}<th scope="col" class="n">{{ lv }}<br><span class="mut fw4">n={{ n }}</span></th>{% endfor %}</tr></thead>
  <tbody>{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill|urlencode }}{{ qs() }}">{{ r.skill }}</a> <span class="tag">{{ r.category }}</span></td><td class="n" data-v="{{ r.pct }}">{{ r.pct|uk }}%</td>
  {% for c in r.cells %}<td class="n heat{{ ' mut' if t.levels[loop.index0][1] < 8 }}" style="--v:{{ c.pct }}" data-v="{{ c.pct }}" title="{{ c.n }} вакансій">{{ c.pct|uk }}%</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-{% endif %}{% endblock %}
+{% endif %}{% endblock body %}

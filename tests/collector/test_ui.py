@@ -13,17 +13,49 @@ NOW = datetime(2026, 12, 19, 12, 0)
 
 
 def row(source, ext, group, **kw):
-    base = {"source": source, "id": ext, "title": "QA Engineer", "url": "u", "company": "Acme", "group": group, "levels": [],
-            "roles": [], "skills": {}, "analysed": True, "first_seen": NOW, "last_seen": NOW, "qa_like": True,
-            "salary": None, "work_format": None, "domain": None, "experience": None, "english": None, "views": None,
-            "applications": None, "window": None, "salary_level": None, "sections": {}, "published": None, "text_source": None,
-            "source_date_raw": None}
+    base = {
+        "source": source,
+        "id": ext,
+        "title": "QA Engineer",
+        "url": "u",
+        "company": "Acme",
+        "group": group,
+        "levels": [],
+        "roles": [],
+        "skills": {},
+        "analysed": True,
+        "first_seen": NOW,
+        "last_seen": NOW,
+        "qa_like": True,
+        "salary": None,
+        "work_format": None,
+        "domain": None,
+        "experience": None,
+        "english": None,
+        "views": None,
+        "applications": None,
+        "window": None,
+        "salary_level": None,
+        "sections": {},
+        "published": None,
+        "text_source": None,
+        "source_date_raw": None,
+    }
     return {**base, **kw}
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("Junior QA в Mornhouse, $800–1100, Київ", (800, 1100)), ("QA $2 500", (2500, 2500)), ("QA $1,000 - $1,500", (1000, 1500)),
-    ("QA 1000 грн", None), ("QA $5", None), (None, None), ("$800–400", None)])
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Junior QA в Mornhouse, $800–1100, Київ", (800, 1100)),
+        ("QA $2 500", (2500, 2500)),
+        ("QA $1,000 - $1,500", (1000, 1500)),
+        ("QA 1000 грн", None),
+        ("QA $5", None),
+        (None, None),
+        ("$800–400", None),
+    ],
+)
 def test_usd_range(text, expected):
     assert data.usd_range(text) == expected
 
@@ -33,7 +65,9 @@ def test_skill_table_counts_groups_not_listings():
     rows = [row("dou", "1", "g1", skills=sk), row("djinni", "2", "g1", skills=sk), row("dou", "3", "g2")]
     t = stats.skill_table(rows)
     assert t["total"] == 2
-    assert t["rows"] == [{"skill": "Python", "category": "language", "groups": 1, "pct": 50.0, "by_source": {"dou": 1, "djinni": 1}}]
+    assert t["rows"] == [
+        {"skill": "Python", "category": "language", "groups": 1, "pct": 50.0, "by_source": {"dou": 1, "djinni": 1}}
+    ]
     assert stats.skill_table(rows, "process")["rows"] == []
 
 
@@ -45,8 +79,12 @@ def test_overview_reports_cross_source_share():
 
 
 def test_market_levels_and_salary_use_stated_values_only():
-    rows = [row("dou", "1", "g1", levels=[1], salary=(800, 1200)), row("dou", "2", "g2", levels=[1], salary=(1000, 1400)),
-            row("dou", "3", "g3"), row("djinni", "4", "g4", levels=[3], work_format="Тільки віддалено", views=50, applications=3)]
+    rows = [
+        row("dou", "1", "g1", levels=[1], salary=(800, 1200)),
+        row("dou", "2", "g2", levels=[1], salary=(1000, 1400)),
+        row("dou", "3", "g3"),
+        row("djinni", "4", "g4", levels=[3], work_format="Тільки віддалено", views=50, applications=3),
+    ]
     m = stats.market(rows)
     assert {x["name"]: x["n"] for x in m["levels"]} == {"Junior": 2, "Senior": 1, "не вказано в назві": 1}
     assert m["salary"] == [{"level": "Junior", "n": 2, "median": 1100, "low": 1000, "high": 1200}]
@@ -71,8 +109,12 @@ def sk(*names, cat="tool", section="requirements"):
 
 
 def test_skills_by_level_counts_groups_and_excludes_unlabelled_from_level_columns():
-    rows = [row("dou", "1", "g1", levels=[1], skills=sk("Python")), row("dou", "2", "g2", levels=[3], skills=sk("Python")),
-            row("dou", "3", "g3", levels=[3]), row("dou", "4", "g4", skills=sk("Python"))]
+    rows = [
+        row("dou", "1", "g1", levels=[1], skills=sk("Python")),
+        row("dou", "2", "g2", levels=[3], skills=sk("Python")),
+        row("dou", "3", "g3", levels=[3]),
+        row("dou", "4", "g4", skills=sk("Python")),
+    ]
     t = stats.skills_by_level(rows)
     assert (t["total"], t["unlabelled"]) == (4, 1)
     py = t["rows"][0]
@@ -92,62 +134,97 @@ def test_group_info_merges_sections_and_levels_across_listings_of_one_group():
 
 def test_stacks_matrix_pairs_and_support_only_among_automation_groups():
     auto = sk("Test automation", "Playwright", "TypeScript")
-    rows = [row("dou", "1", "g1", skills=auto | sk("Docker", cat="infra")), row("dou", "2", "g2", skills=auto),
-            row("dou", "3", "g3", skills=sk("Playwright", "Python")), row("dou", "4", "g4", skills=sk("Test automation", "Selenium", "Python"))]
+    rows = [
+        row("dou", "1", "g1", skills=auto | sk("Docker", cat="infra")),
+        row("dou", "2", "g2", skills=auto),
+        row("dou", "3", "g3", skills=sk("Playwright", "Python")),
+        row("dou", "4", "g4", skills=sk("Test automation", "Selenium", "Python")),
+    ]
     s = stats.stacks(rows)
     assert (s["automation_groups"], s["total"]) == (3, 4)
     pw = next(m for m in s["matrix"] if m["framework"] == "Playwright")
-    assert pw["total"] == 2 and pw["cells"][stats.LANGUAGES.index("TypeScript")] == 2 and pw["cells"][stats.LANGUAGES.index("Python")] == 0
+    assert (
+        pw["total"] == 2
+        and pw["cells"][stats.LANGUAGES.index("TypeScript")] == 2
+        and pw["cells"][stats.LANGUAGES.index("Python")] == 0
+    )
     assert s["support"] == [{"name": "Docker", "n": 1, "pct": pytest.approx(33.3, abs=0.1)}]
     assert s["pairs"][0]["n"] >= 2
 
 
 def test_ai_share_by_level_and_source_and_requirement_examples():
-    rows = [row("dou", "1", "g1", levels=[3], skills=sk("Claude", cat="ai_usage")),
-            row("dou", "2", "g2", levels=[3], skills=sk("Claude", cat="ai_usage", section="nice_to_have")),
-            row("djinni", "3", "g3", levels=[1], skills=sk("Python")), row("djinni", "4", "g4", levels=[1])]
+    rows = [
+        row("dou", "1", "g1", levels=[3], skills=sk("Claude", cat="ai_usage")),
+        row("dou", "2", "g2", levels=[3], skills=sk("Claude", cat="ai_usage", section="nice_to_have")),
+        row("djinni", "3", "g3", levels=[1], skills=sk("Python")),
+        row("djinni", "4", "g4", levels=[1]),
+    ]
     a = stats.ai(rows)
     assert (a["total"], a["uses"], a["uses_pct"]) == (4, 2, 50.0)
-    assert {x["level"]: x["pct"] for x in a["levels"]}["Senior"] == 100.0 and {x["level"]: x["pct"] for x in a["levels"]}["Junior"] == 0.0
+    assert {x["level"]: x["pct"] for x in a["levels"]}["Senior"] == 100.0 and {
+        x["level"]: x["pct"] for x in a["levels"]
+    }["Junior"] == 0.0
     assert {x["source"]: x["pct"] for x in a["by_source"]} == {"dou": 100.0, "djinni": 0.0}
-    assert [e["id"] for e in a["examples"]] == ["1"]          # only the "requirements" section counts as an example
+    assert [e["id"] for e in a["examples"]] == ["1"]  # only the "requirements" section counts as an example
     assert a["tools"][0]["name"] == "Claude"
 
 
 def test_companies_skip_unknown_and_count_groups_not_listings():
-    rows = [row("dou", "1", "g1", company="Acme", skills=sk("Python")), row("djinni", "2", "g1", company="Acme", views=100),
-            row("dou", "3", "g2", company="Acme"), row("dou", "4", "g3", company="?"), row("dou", "5", "g4", company="Beta")]
+    rows = [
+        row("dou", "1", "g1", company="Acme", skills=sk("Python")),
+        row("djinni", "2", "g1", company="Acme", views=100),
+        row("dou", "3", "g2", company="Acme"),
+        row("dou", "4", "g3", company="?"),
+        row("dou", "5", "g4", company="Beta"),
+    ]
     c = stats.companies(rows)
     assert [(x["company"], x["groups"], x["listings"]) for x in c] == [("Acme", 2, 3), ("Beta", 1, 1)]
     assert c[0]["views"] == 100 and c[0]["top"] == ["Python"] and c[0]["sources"] == ["djinni", "dou"]
 
 
 def test_co_skills_lift_is_relative_to_the_whole_sample():
-    rows = [row("dou", "1", "g1", skills=sk("A", "B")), row("dou", "2", "g2", skills=sk("A", "B")), row("dou", "3", "g3", skills=sk("B")),
-            row("dou", "4", "g4", skills=sk("C"))]
+    rows = [
+        row("dou", "1", "g1", skills=sk("A", "B")),
+        row("dou", "2", "g2", skills=sk("A", "B")),
+        row("dou", "3", "g3", skills=sk("B")),
+        row("dou", "4", "g4", skills=sk("C")),
+    ]
     co, n = stats.co_skills(rows, "A")
     assert n == 2 and co == [{"skill": "B", "n": 2, "pct": 100.0, "lift": pytest.approx(1.3, abs=0.05)}]
 
 
 def test_competition_never_mixes_30_day_and_all_time_application_counts():
-    rows = [row("djinni", "1", "g1", views=200, applications=20, window=30, levels=[3]),
-            row("djinni", "2", "g2", views=100, applications=2, window=30, levels=[3]),
-            row("djinni", "3", "g3", views=100, applications=8, window=30, levels=[3]),
-            row("djinni", "4", "g4", views=400, applications=40, window=30, levels=[3]),
-            row("djinni", "5", "g5", views=1000, applications=500, window=None), row("dou", "6", "g6", views=9, applications=9)]
+    rows = [
+        row("djinni", "1", "g1", views=200, applications=20, window=30, levels=[3]),
+        row("djinni", "2", "g2", views=100, applications=2, window=30, levels=[3]),
+        row("djinni", "3", "g3", views=100, applications=8, window=30, levels=[3]),
+        row("djinni", "4", "g4", views=400, applications=40, window=30, levels=[3]),
+        row("djinni", "5", "g5", views=1000, applications=500, window=None),
+        row("dou", "6", "g6", views=9, applications=9),
+    ]
     c = stats.competition(rows)
     assert c["all"]["n"] == 5 and c["window"]["n"] == 4 and c["alltime"]["n"] == 1
-    assert c["window"]["applications"] == 14                      # median of 20, 2, 8, 40 is (8+20)/2
+    assert c["window"]["applications"] == 14  # median of 20, 2, 8, 40 is (8+20)/2
     assert c["by_level"][0]["name"] == "Senior" and c["by_level"][0]["n"] == 4
     assert c["top"][0]["id"] == "4" and c["quiet"][0]["id"] == "2"
 
 
 def test_quality_reports_fill_rates_and_coverage():
-    rows = [row("dou", "1", "g1", company="?", skills=sk("A"), text_source="feed"), row("dou", "2", "g2", levels=[1], salary=(1, 2)),
-            row("robota", "3", "g3", text_source="snippet", skills=sk("A", "B"))]
+    rows = [
+        row("dou", "1", "g1", company="?", skills=sk("A"), text_source="feed"),
+        row("dou", "2", "g2", levels=[1], salary=(1, 2)),
+        row("robota", "3", "g3", text_source="snippet", skills=sk("A", "B")),
+    ]
     q = stats.quality(rows, [("dou", "complete", 3), ("dou", "saturated", 1)])
     dou = next(s for s in q["per_source"] if s["source"] == "dou")
-    assert (dou["n"], dou["company"], dou["level"], dou["salary"], dou["skills"], dou["avg_skills"]) == (2, 50.0, 50.0, 50.0, 50.0, 0.5)
+    assert (dou["n"], dou["company"], dou["level"], dou["salary"], dou["skills"], dou["avg_skills"]) == (
+        2,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        0.5,
+    )
     assert q["coverage"] == {"dou": {"complete": 3, "saturated": 1}} and [r["id"] for r in q["empty_skills"]] == ["2"]
 
 
@@ -157,7 +234,8 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
 
     stored(conn)
     from collector import skills
-    skills.analyze(conn, small_dictionary(tmp_path, "word5"))   # present in the stored test text
+
+    skills.analyze(conn, small_dictionary(tmp_path, "word5"))  # present in the stored test text
     facts = dedup.load_facts(conn)
     members, decisions, _ = dedup.build(facts, set(), set())
     dedup.save(conn, facts, members, decisions)
@@ -165,9 +243,25 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
     assert len(loaded["rows"]) == 4 and all(r["analysed"] for r in loaded["rows"])
     monkeypatch.setattr(ui, "_cache", {"at": time.time(), "value": loaded})
     client = ui.app.test_client()
-    for url in ["/", "/?scope=all", "/skills", "/skills?cat=language", "/market", "/vacancies", "/vacancies?q=zeta&source=dou",
-                "/vacancy/dou/101", "/skills/word5?scope=all", "/levels", "/stacks", "/ai", "/companies", "/competition",
-                "/quality", "/export", "/levels?scope=all"]:
+    for url in [
+        "/",
+        "/?scope=all",
+        "/skills",
+        "/skills?cat=language",
+        "/market",
+        "/vacancies",
+        "/vacancies?q=zeta&source=dou",
+        "/vacancy/dou/101",
+        "/skills/word5?scope=all",
+        "/levels",
+        "/stacks",
+        "/ai",
+        "/companies",
+        "/competition",
+        "/quality",
+        "/export",
+        "/levels?scope=all",
+    ]:
         resp = client.get(url)
         assert resp.status_code == 200, url
     assert b"Acme" in client.get("/vacancies?scope=all").data
@@ -182,9 +276,23 @@ import io
 from corpus_ui import export
 
 
-@pytest.mark.parametrize("value,expected", [
-    (None, ""), (True, "true"), ("=SUM(A1)", "'=SUM(A1)"), ("-5 грн", "'-5 грн"), ("@x", "'@x"), ("+380", "'+380"),
-    ("QA", "QA"), (5, 5), (-5, -5), (["a", "b"], "a; b"), ({"k": "в"}, '{"k": "в"}'), (NOW, "2026-12-19T12:00:00")])
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (None, ""),
+        (True, "true"),
+        ("=SUM(A1)", "'=SUM(A1)"),
+        ("-5 грн", "'-5 грн"),
+        ("@x", "'@x"),
+        ("+380", "'+380"),
+        ("QA", "QA"),
+        (5, 5),
+        (-5, -5),
+        (["a", "b"], "a; b"),
+        ({"k": "в"}, '{"k": "в"}'),
+        (NOW, "2026-12-19T12:00:00"),
+    ],
+)
 def test_cell(value, expected):
     assert export.cell(value) == expected
 
@@ -210,6 +318,7 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
 
     stored(conn)
     from collector import skills
+
     skills.analyze(conn, small_dictionary(tmp_path, "word5"))
     facts = dedup.load_facts(conn)
     members, decisions, _ = dedup.build(facts, set(), set())
@@ -217,6 +326,7 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
     path = conn.execute("show search_path").fetchone()[0].split(",")[0].strip()
     url = os.environ["TEST_DATABASE_URL"]
     from collector import db
+
     monkeypatch.setattr(ui, "connect", lambda: db.connect(url, options=f"-c search_path={path}"))
     monkeypatch.setattr(ui, "_cache", {"at": time.time(), "value": data.load(conn)})
     client = ui.app.test_client()
@@ -228,15 +338,23 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
 
     everything = "from=2000-01-01&to=2999-12-31&scope=all"
     assert len(get("listings", everything)) == 1 + 4
-    assert len(get("listings", "from=2000-01-01&to=2000-01-02&scope=all")) == 1     # nothing active that long ago
-    assert len(get("listings", everything + "&source=djinni")) == 1                  # a real source with no rows
+    assert len(get("listings", "from=2000-01-01&to=2000-01-02&scope=all")) == 1  # nothing active that long ago
+    assert len(get("listings", everything + "&source=djinni")) == 1  # a real source with no rows
     header, first = get("listings", everything)[:2]
     assert header[:3] == ["source", "external_id", "url"] and first[0] == "dou"
     skill_rows = get("skills", everything)
-    assert skill_rows[0][5:8] == ["skill", "category", "section"] and len(skill_rows) == 1 + 4 and skill_rows[1][5] == "word5"
+    assert (
+        skill_rows[0][5:8] == ["skill", "category", "section"]
+        and len(skill_rows) == 1 + 4
+        and skill_rows[1][5] == "word5"
+    )
     raw = get("raw_items", everything)
     assert len(raw) == 5 and raw[1][-1].startswith("<item>")
-    assert len(get("observations", everything)) == 1 and len(get("groups", everything)) == 5 and len(get("query_runs", everything)) == 2
+    assert (
+        len(get("observations", everything)) == 1
+        and len(get("groups", everything)) == 5
+        and len(get("query_runs", everything)) == 2
+    )
     resp = client.get("/export/listings.csv?" + everything)
     assert resp.headers["Content-Disposition"] == 'attachment; filename="qa_skills_listings_2000-01-01_2999-12-31.csv"'
     assert resp.mimetype == "text/csv"
@@ -255,49 +373,80 @@ D = datetime(2026, 12, 19, 12, 0)
 
 
 def test_filter_period_uses_the_active_interval_not_just_first_seen():
-    rows = [row("dou", "old", "g1", first_seen=D - timedelta(days=30), last_seen=D - timedelta(days=20)),
-            row("dou", "long", "g2", first_seen=D - timedelta(days=30), last_seen=D),
-            row("dou", "new", "g3", first_seen=D, last_seen=D, ),
-            row("dou", "aware", "g4", first_seen=D.replace(tzinfo=UTC), last_seen=D.replace(tzinfo=UTC))]
+    rows = [
+        row("dou", "old", "g1", first_seen=D - timedelta(days=30), last_seen=D - timedelta(days=20)),
+        row("dou", "long", "g2", first_seen=D - timedelta(days=30), last_seen=D),
+        row(
+            "dou",
+            "new",
+            "g3",
+            first_seen=D,
+            last_seen=D,
+        ),
+        row("dou", "aware", "g4", first_seen=D.replace(tzinfo=UTC), last_seen=D.replace(tzinfo=UTC)),
+    ]
     ids = lambda s, e: sorted(r["id"] for r in stats.filter_period(rows, s, e))
     day = lambda n: datetime(2026, 12, 19, tzinfo=UTC) + timedelta(days=n)
     assert ids(None, None) == ["aware", "long", "new", "old"]
-    assert ids(day(0), day(1)) == ["aware", "long", "new"]                    # `old` ended earlier, `long` is still active
-    assert ids(day(-25), day(-24)) == ["long", "old"]                         # an interval with no new first_seen still counts
+    assert ids(day(0), day(1)) == ["aware", "long", "new"]  # `old` ended earlier, `long` is still active
+    assert ids(day(-25), day(-24)) == ["long", "old"]  # an interval with no new first_seen still counts
     assert ids(day(1), None) == [] and ids(None, day(-40)) == []
 
 
 def _market(n, **kw):
-    return [row("dou", str(i), f"g{i}", skills={"Test automation": ("practice", "requirements", "e"), **kw.get("sk", {})},
-                levels=kw.get("levels", [])) for i in range(n)]
+    return [
+        row(
+            "dou",
+            str(i),
+            f"g{i}",
+            skills={"Test automation": ("practice", "requirements", "e"), **kw.get("sk", {})},
+            levels=kw.get("levels", []),
+        )
+        for i in range(n)
+    ]
 
 
 def test_insights_are_suppressed_when_the_sample_is_too_small():
     assert stats.insights(_market(stats.MIN_GROUPS - 1)) == []
     found = {f["key"]: f for f in stats.insights(_market(stats.MIN_GROUPS))}
-    assert found["automation"]["n"] == found["automation"]["of"] == stats.MIN_GROUPS and found["automation"]["value"] == "100.0%"
-    assert "level_gap" not in found and "remote" not in found                  # no levels, no Djinni metrics
-    assert found["salary"]["n"] == 0 and "рано" in found["salary"]["text"]    # missing salaries are reported as a coverage gap, not hidden
+    assert (
+        found["automation"]["n"] == found["automation"]["of"] == stats.MIN_GROUPS
+        and found["automation"]["value"] == "100.0%"
+    )
+    assert "level_gap" not in found and "remote" not in found  # no levels, no Djinni metrics
+    assert (
+        found["salary"]["n"] == 0 and "рано" in found["salary"]["text"]
+    )  # missing salaries are reported as a coverage gap, not hidden
 
 
 def test_insights_level_gap_needs_enough_groups_per_level():
     ai = {"Claude": ("ai", "requirements", "e")}
-    senior = [row("dou", f"s{i}", f"s{i}", levels=[3], skills={"Test automation": ("p", "requirements", "e"), **ai}) for i in range(3)]
-    junior = [row("dou", f"j{i}", f"j{i}", levels=[1], skills={"Test automation": ("p", "requirements", "e")}) for i in range(3)]
+    senior = [
+        row("dou", f"s{i}", f"s{i}", levels=[3], skills={"Test automation": ("p", "requirements", "e"), **ai})
+        for i in range(3)
+    ]
+    junior = [
+        row("dou", f"j{i}", f"j{i}", levels=[1], skills={"Test automation": ("p", "requirements", "e")})
+        for i in range(3)
+    ]
     keys = {f["key"] for f in stats.insights(_market(40) + senior + junior)}
-    assert "level_gap" not in keys                                              # 3 groups per level is below MIN_LEVEL_N
+    assert "level_gap" not in keys  # 3 groups per level is below MIN_LEVEL_N
 
 
 def test_timeline_has_one_point_per_utc_day_and_survives_naive_and_aware_times():
-    rows = [row("dou", "a", "g1", first_seen=D, last_seen=D + timedelta(days=2)),
-            row("dou", "b", "g2", first_seen=(D + timedelta(days=1)).replace(tzinfo=UTC), last_seen=D + timedelta(days=1))]
+    rows = [
+        row("dou", "a", "g1", first_seen=D, last_seen=D + timedelta(days=2)),
+        row("dou", "b", "g2", first_seen=(D + timedelta(days=1)).replace(tzinfo=UTC), last_seen=D + timedelta(days=1)),
+    ]
     t = stats.timeline(rows)
-    assert t["days"] == ["2026-12-19", "2026-12-20", "2026-12-21"] and t["first"] == [1, 1, 0] and t["active"] == [1, 2, 1]
+    assert (
+        t["days"] == ["2026-12-19", "2026-12-20", "2026-12-21"] and t["first"] == [1, 1, 0] and t["active"] == [1, 2, 1]
+    )
     assert stats.timeline([]) == {"days": [], "first": [], "active": []}
 
 
 def _lum(hex_):
-    c = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [int(hex_[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
@@ -342,7 +491,10 @@ def test_skill_names_with_a_slash_resolve_and_links_encode_them(conn, tmp_path, 
     client = _client(conn, tmp_path, monkeypatch, [extra])
     assert client.get("/skills/CI/CD?scope=all").status_code == 200
     assert client.get("/skills/CI%2FCD?scope=all").status_code == 200
-    assert b'href="/skills/CI/CD' in client.get("/skills?scope=all").data or b'href="/skills/CI%2FCD' in client.get("/skills?scope=all").data
+    assert (
+        b'href="/skills/CI/CD' in client.get("/skills?scope=all").data
+        or b'href="/skills/CI%2FCD' in client.get("/skills?scope=all").data
+    )
 
 
 def test_period_and_scope_are_carried_in_navigation_and_bad_dates_are_rejected(conn, tmp_path, monkeypatch):
@@ -359,12 +511,17 @@ def test_every_new_page_and_table_csv_renders(conn, tmp_path, monkeypatch):
     from corpus_ui import export
 
     client = _client(conn, tmp_path, monkeypatch)
-    for url in ["/salaries", "/report", "/export?from=2000-01-01&to=2999-12-31", "/salaries?scope=all&from=2000-01-01&to=2000-01-02"]:
+    for url in [
+        "/salaries",
+        "/report",
+        "/export?from=2000-01-01&to=2999-12-31",
+        "/salaries?scope=all&from=2000-01-01&to=2000-01-02",
+    ]:
         assert client.get(url).status_code == 200, url
     for name in export.TABLES:
         resp = client.get(f"/table/{name}.csv?scope=all")
         assert resp.status_code == 200 and resp.mimetype == "text/csv", name
-        assert resp.data.startswith(b"\xef\xbb\xbf"), name                  # BOM so Excel reads Ukrainian
+        assert resp.data.startswith(b"\xef\xbb\xbf"), name  # BOM so Excel reads Ukrainian
     assert client.get("/table/passwords.csv").status_code == 404
 
 
@@ -390,14 +547,16 @@ def test_pdf_report_is_a_pdf_neutral_and_handles_empty_periods(conn, tmp_path, m
     assert full.status_code == 200 and full.mimetype == "application/pdf" and full.data.startswith(b"%PDF")
     assert full.headers["Content-Disposition"].startswith('attachment; filename="qa_skills_report_')
     empty = client.get("/report.pdf?scope=all&from=2000-01-01&to=2000-01-02")
-    assert empty.status_code == 200 and empty.data.startswith(b"%PDF")        # no crash on an empty period
+    assert empty.status_code == 200 and empty.data.startswith(b"%PDF")  # no crash on an empty period
     assert client.get("/report.pdf?from=nope").status_code == 400
 
 
 def test_exports_never_contain_recruiter_contacts(conn, tmp_path, monkeypatch):
     client = _client(conn, tmp_path, monkeypatch)
     everything = "from=2000-01-01&to=2999-12-31&scope=all"
-    blob = b"".join(client.get(f"/export/{n}.csv?{everything}").data for n in ("listings", "skills", "groups", "observations"))
+    blob = b"".join(
+        client.get(f"/export/{n}.csv?{everything}").data for n in ("listings", "skills", "groups", "observations")
+    )
     assert not re.search(rb"[\w.+-]+@[\w-]+\.[\w.]+", blob), "email-like text leaked into an export"
 
 
@@ -414,7 +573,7 @@ def _reqs(name):
 
 
 def test_vercel_requirements_match_the_ui_and_collector_lists():
-    assert _reqs("requirements.txt") == _reqs("requirements-ui.txt")           # Vercel reads requirements.txt only
+    assert _reqs("requirements.txt") == _reqs("requirements-ui.txt")  # Vercel reads requirements.txt only
     assert Path(".python-version").read_text().strip() == "3.15"
 
 
@@ -440,9 +599,9 @@ def test_site_is_open_locally_but_closed_without_a_password_on_vercel(monkeypatc
     client = ui.app.test_client()
     monkeypatch.delenv("UI_PASSWORD", raising=False)
     monkeypatch.delenv("VERCEL", raising=False)
-    assert client.get("/favicon.ico").status_code == 200                      # local development stays open
+    assert client.get("/favicon.ico").status_code == 200  # local development stays open
     monkeypatch.setenv("VERCEL", "1")
-    assert client.get("/favicon.ico").status_code == 503                      # deployed without a password: closed, not open
+    assert client.get("/favicon.ico").status_code == 503  # deployed without a password: closed, not open
 
 
 def test_password_gate_uses_basic_auth_and_hides_pages_from_caches(monkeypatch):
@@ -459,7 +618,7 @@ def test_password_gate_uses_basic_auth_and_hides_pages_from_caches(monkeypatch):
     assert client.get("/favicon.ico", headers=basic("s3cret-test")).status_code == 200
     assert denied.headers["Cache-Control"] == "private, no-store" and "noindex" in denied.headers["X-Robots-Tag"]
     css = client.get("/static/ui.css", headers=basic("s3cret-test"))
-    assert css.status_code == 200 and "no-store" not in css.headers.get("Cache-Control", "")     # assets may be cached
+    assert css.status_code == 200 and "no-store" not in css.headers.get("Cache-Control", "")  # assets may be cached
 
 
 # ------------------------------------------------------------------ streaming exports
@@ -485,7 +644,7 @@ def test_streamed_rows_equal_loaded_rows_and_are_lazy(conn, tmp_path):
             conn.commit()
             cols2, lazy = export.dataset(conn, name, rows, None, None, [], qa, stream=True)
             if name != "listings":
-                assert inspect.isgenerator(lazy), name                        # a server-side cursor, not a fetched list
+                assert inspect.isgenerator(lazy), name  # a server-side cursor, not a fetched list
             assert cols2 == cols and list(lazy) == loaded, (name, qa is None)
             conn.commit()
             assert export.count(conn, name, rows, None, None, [], qa) == len(loaded), (name, qa is None)
@@ -493,11 +652,11 @@ def test_streamed_rows_equal_loaded_rows_and_are_lazy(conn, tmp_path):
 
 
 def test_csv_chunks_join_to_the_same_bytes_and_split_when_large():
-    cols, rows = ["a", "b"], [(i, "=x" if i % 2 else "text, with \"quotes\"") for i in range(50)]
+    cols, rows = ["a", "b"], [(i, "=x" if i % 2 else 'text, with "quotes"') for i in range(50)]
     whole = export.to_csv(cols, rows)
     chunks = list(export.csv_chunks(cols, rows, size=100))
     assert len(chunks) > 3 and b"".join(chunks) == whole and whole.startswith(b"\xef\xbb\xbf")
-    assert b"'=x" in whole                                                     # formula guard still applies
+    assert b"'=x" in whole  # formula guard still applies
 
 
 def test_streamed_zip_is_valid_and_its_readme_counts_match(conn, tmp_path, monkeypatch):
@@ -521,7 +680,7 @@ def test_streamed_csv_route_matches_the_loaded_dataset(conn, tmp_path, monkeypat
     assert resp.is_streamed and resp.mimetype == "text/csv" and resp.data.startswith(b"\xef\xbb\xbf")
     assert len(list(csv.reader(io.StringIO(resp.data.decode("utf-8-sig"))))) == 1 + 4
     page = client.get("/export?from=2000-01-01&to=2999-12-31&scope=all").data.decode()
-    assert page.count(">4</td>") >= 3                                          # counts come from the cheap count query
+    assert page.count(">4</td>") >= 3  # counts come from the cheap count query
 
 
 def test_streamed_download_closes_its_connection_on_success_and_on_failure():
@@ -532,18 +691,20 @@ def test_streamed_download_closes_its_connection_on_success_and_on_failure():
 
         def close(self):
             self.closed += 1
+
     ok = Conn()
     assert b"".join(ui._streamed(lambda: iter([b"a", b"b"]), ok)) == b"ab" and ok.closed == 1
     dropped = Conn()
     gen = ui._streamed(lambda: iter([b"a", b"b"]), dropped)
     next(gen)
-    gen.close()                                                               # the client hung up mid-download
+    gen.close()  # the client hung up mid-download
     assert dropped.closed == 1
     broken = Conn()
 
     def boom():
         raise RuntimeError("query failed")
         yield b""
+
     with pytest.raises(RuntimeError):
         ui._streamed(boom, broken)
-    assert broken.closed == 1                                                  # a failing query is an error, not a truncated file
+    assert broken.closed == 1  # a failing query is an error, not a truncated file

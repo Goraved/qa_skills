@@ -1,18 +1,25 @@
 {% extends "base.html" %}{% from "_m.html" import bars, csv with context %}
-{% block title %}Інші розрізи{% endblock %}
-{% block head %}<h1>Інші розрізи</h1><p class="lede">Рівень і роль беруться лише з назви. Поля Djinni (формат, галузь, досвід, англійська) є лише в оголошень Djinni: {{ m.djinni_listings }}.</p>{% endblock %}
-{% block actions %}{{ csv('market') }}{% endblock %}
+{% block title %}Інші розрізи{% endblock title %}
+{% block head %}<h1>Інші розрізи</h1>
+<p class="lede">Рівень і роль беруться лише з назви. Поля Djinni (формат, галузь, досвід, англійська) є лише в оголошень Djinni: {{ m.djinni_listings }}.</p>{% endblock head %}
+{% block actions %}{{ csv('market') }}{% endblock actions %}
 {% block body %}
 <div class="grid">
- <section class="panel"><h3>Рівень у назві</h3>{{ bars('m-lv', m.levels, m.total, 'вакансій') }}</section>
- <section class="panel"><h3>Роль у назві</h3>{{ bars('m-ro', m.roles, m.total, 'вакансій') }}</section>
- <section class="panel"><h3>Формат роботи (Djinni)</h3>{{ bars('m-fm', m.work_format, m.djinni_listings, 'оголошень') }}</section>
- <section class="panel"><h3>Галузь (Djinni)</h3>{{ bars('m-dm', m.domain, m.djinni_listings, 'оголошень') }}</section>
- <section class="panel"><h3>Досвід (Djinni)</h3>{{ bars('m-ex', m.experience, m.djinni_listings, 'оголошень') }}</section>
- <section class="panel"><h3>Англійська (Djinni)</h3>{{ bars('m-en', m.english, m.djinni_listings, 'оголошень') }}</section>
+ <section class="panel"><h3>Рівень у назві</h3>
+{{ bars('m-lv', m.levels, m.total, 'вакансій') }}</section>
+ <section class="panel"><h3>Роль у назві</h3>
+{{ bars('m-ro', m.roles, m.total, 'вакансій') }}</section>
+ <section class="panel"><h3>Формат роботи (Djinni)</h3>
+{{ bars('m-fm', m.work_format, m.djinni_listings, 'оголошень') }}</section>
+ <section class="panel"><h3>Галузь (Djinni)</h3>
+{{ bars('m-dm', m.domain, m.djinni_listings, 'оголошень') }}</section>
+ <section class="panel"><h3>Досвід (Djinni)</h3>
+{{ bars('m-ex', m.experience, m.djinni_listings, 'оголошень') }}</section>
+ <section class="panel"><h3>Англійська (Djinni)</h3>
+{{ bars('m-en', m.english, m.djinni_listings, 'оголошень') }}</section>
 </div>
 <h2>Коли оголошення вперше побачено</h2>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Перше бачення"><table><caption>День, коли збір уперше побачив оголошення, а не день публікації. Перші дні містять увесь запас, що вже був на сайтах.</caption>
 <thead><tr><th scope="col">Джерело</th><th scope="col">День</th><th scope="col" class="n">Нових</th></tr></thead>
 <tbody>{% for (s, d), n in m.first_seen %}<tr><td>{{ s }}</td><td>{{ d }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</tbody></table></div>
-{% endblock %}
+{% endblock body %}

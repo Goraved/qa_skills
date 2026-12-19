@@ -24,12 +24,17 @@ def seed(conn, ids, desc="<p>text</p>"):
 
 def test_extract_job_posting():
     assert details.extract_job_posting(page())["industry"] == "saas"
-    assert details.extract_job_posting(page('<script type="application/ld+json">[{"@type":"X"},{"@type":"JobPosting","a":1}]</script>')) == {"@type": "JobPosting", "a": 1}
+    assert details.extract_job_posting(
+        page('<script type="application/ld+json">[{"@type":"X"},{"@type":"JobPosting","a":1}]</script>')
+    ) == {"@type": "JobPosting", "a": 1}
 
 
 def test_extract_ignores_missing_wrong_or_malformed_blocks():
     assert details.extract_job_posting("<html></html>") is None
-    assert details.extract_job_posting(page('<script type="application/ld+json">{"@type":"BreadcrumbList"}</script>')) is None
+    assert (
+        details.extract_job_posting(page('<script type="application/ld+json">{"@type":"BreadcrumbList"}</script>'))
+        is None
+    )
     broken = '<script type="application/ld+json">{not json</script>' + LD
     assert details.extract_job_posting(page(broken))["title"] == "QA"
 
@@ -78,11 +83,18 @@ def test_limit_caps_requests_per_run(conn):
 
 
 def test_extract_robota_drops_personal_contact_fields():
-    body = ('{"id": 5, "name": "QA", "description": "<p>full text</p>", "isActive": true, "contactPerson": "Jane Roe",'
-            ' "contactPhone": "+380000", "contactPhoto": "x.png", "socials": ["jane@example.com"], "contactUrl": "https://acme.test"}')
+    body = (
+        '{"id": 5, "name": "QA", "description": "<p>full text</p>", "isActive": true, "contactPerson": "Jane Roe",'
+        ' "contactPhone": "+380000", "contactPhoto": "x.png", "socials": ["jane@example.com"], "contactUrl": "https://acme.test"}'
+    )
     got = details.extract_robota(body)
-    assert got == {"id": 5, "name": "QA", "description": "<p>full text</p>", "isActive": True,
-                   "contactUrl": "https://acme.test"}
+    assert got == {
+        "id": 5,
+        "name": "QA",
+        "description": "<p>full text</p>",
+        "isActive": True,
+        "contactUrl": "https://acme.test",
+    }
 
 
 def test_extract_robota_rejects_non_vacancy_bodies():
@@ -98,6 +110,8 @@ def test_enrich_robota_stores_vacancy_without_personal_fields(conn):
     sink = DbSink(conn, run_id)
     search = json.dumps({"errorMessage": None, "documents": [{"id": 9, "name": "QA", "notebookId": 1}]})
     collect(FakeFetcher({rb.url: (200, search)}), [rb], {"robota": 20}, sink)
-    detail = FakeFetcher({"https://api.rabota.ua/vacancy?id=9": (200, '{"id": 9, "description": "full", "socials": ["a@b.c"]}')})
+    detail = FakeFetcher(
+        {"https://api.rabota.ua/vacancy?id=9": (200, '{"id": 9, "description": "full", "socials": ["a@b.c"]}')}
+    )
     assert details.enrich(conn, detail, run_id, source="robota")["with_payload"] == 1
     assert conn.execute("select payload from listing_details").fetchone()[0] == {"id": 9, "description": "full"}

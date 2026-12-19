@@ -47,7 +47,11 @@ def run(root: Path = ROOT, features: Path = FEATURES_MD, tests_dir: Path = TESTS
         print(f"ERROR: {features} not found")
         return 1
     refs = parse_features(features.read_text(encoding="utf-8"))
-    tests_src = "\n".join(p.read_text(encoding="utf-8") for p in sorted(tests_dir.rglob("test_*.py"))) if tests_dir.exists() else ""
+    tests_src = (
+        "\n".join(p.read_text(encoding="utf-8") for p in sorted(tests_dir.rglob("test_*.py")))
+        if tests_dir.exists()
+        else ""
+    )
     problems = 0
 
     if IMPORT_CHECK:
@@ -68,7 +72,9 @@ def run(root: Path = ROOT, features: Path = FEATURES_MD, tests_dir: Path = TESTS
                 print(f"❌ SYMBOL MISSING `{sym}` in {rel}   ({label[:60]})")
                 problems += 1
         if rel.endswith(".py") and symbols:
-            tested[label] = tested.get(label, False) or any(re.search(rf"\b{re.escape(s)}\b", tests_src) for s in symbols)
+            tested[label] = tested.get(label, False) or any(
+                re.search(rf"\b{re.escape(s)}\b", tests_src) for s in symbols
+            )
 
     for label, has_test in tested.items():
         if not has_test:
@@ -76,7 +82,11 @@ def run(root: Path = ROOT, features: Path = FEATURES_MD, tests_dir: Path = TESTS
             problems += 1
 
     print(f"\n{len(refs)} refs, {problems} problems")
-    print("✅ All checks passed" if not problems else "❌ Verification FAILED (спершу `git diff`: найчастіше це переіменування)")
+    print(
+        "✅ All checks passed"
+        if not problems
+        else "❌ Verification FAILED (спершу `git diff`: найчастіше це переіменування)"
+    )
     return 1 if problems else 0
 
 

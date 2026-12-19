@@ -1,4 +1,5 @@
 """Entry point: `python -m collector.run [--dry-run] [--only SOURCE]`. Exit code 1 means the corpus is not healthy."""
+
 import argparse
 import os
 import sys
@@ -18,8 +19,10 @@ class DrySink:
 
     def record(self, q, status, items, limit, saturated, error):
         self.totals["seen"] += len(items)
-        print(f"{q.query_id:42} http={status} items={len(items):3} limit={limit} saturated={saturated} "
-              f"{'ERROR ' + error if error else ''}")
+        print(
+            f"{q.query_id:42} http={status} items={len(items):3} limit={limit} saturated={saturated} "
+            f"{'ERROR ' + error if error else ''}"
+        )
 
 
 class DbSink:
@@ -78,16 +81,25 @@ def main(argv=None) -> int:
     fetcher = Fetcher()
 
     if args.dry_run:
-        queries = [q for q in config.QUERIES if pick(q) and
-                   next(s for s in config.SOURCES if s.name == q.source).owner_decision in db.ALLOWED]
+        queries = [
+            q
+            for q in config.QUERIES
+            if pick(q) and next(s for s in config.SOURCES if s.name == q.source).owner_decision in db.ALLOWED
+        ]
         sink = DrySink()
         return 0 if collect(fetcher, queries, limits, sink) else 1
 
     conn = db.connect(os.environ["DATABASE_URL"])
     db.migrate(conn)
     db.sync_config(conn, config.SOURCES, config.QUERIES)
-    queries = [q for q in (config.Query(i, s, u, p, k, lim if k != "feed" else None)
-                           for i, s, u, p, lim, k in db.runnable_queries(conn)) if pick(q)]
+    queries = [
+        q
+        for q in (
+            config.Query(i, s, u, p, k, lim if k != "feed" else None)
+            for i, s, u, p, lim, k in db.runnable_queries(conn)
+        )
+        if pick(q)
+    ]
     run_id = db.start_run(conn, args.trigger)
     sink, ok, error = DbSink(conn, run_id), False, None
     try:

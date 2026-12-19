@@ -20,7 +20,9 @@ def test_djinni_item_id():
 
 def test_guid_and_markup_changes_do_not_change_content_hash():
     a = parse_feed("dou", make_feed("dou", [1], guid_suffix="?111"))[0]
-    b = parse_feed("dou", make_feed("dou", [1], guid_suffix="?222", desc="<div>Test   automation\nwith pytest</div>"))[0]
+    b = parse_feed("dou", make_feed("dou", [1], guid_suffix="?222", desc="<div>Test   automation\nwith pytest</div>"))[
+        0
+    ]
     assert a.raw_payload_hash != b.raw_payload_hash
     assert a.content_hash == b.content_hash
 

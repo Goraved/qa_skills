@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% from "_m.html" import bars, csv with context %}
-{% block title %}Головне{% endblock %}
+{% block title %}Головне{% endblock title %}
 {% block head %}<h1>Ринок QA-вакансій</h1>
-<p class="lede">{{ period|capitalize }}. {{ k.groups|thousands }} вакансій (канонічних, після об'єднання дублів між джерелами) з {{ k.listings|thousands }} оголошень.</p>{% endblock %}
-{% block actions %}{{ csv('insights', 'Висновки в CSV') }} <a class="btn small primary" href="/report{{ qs() }}">Звіт PDF</a>{% endblock %}
+<p class="lede">{{ period|capitalize }}. {{ k.groups|thousands }} вакансій (канонічних, після об'єднання дублів між джерелами) з {{ k.listings|thousands }} оголошень.</p>{% endblock head %}
+{% block actions %}{{ csv('insights', 'Висновки в CSV') }} <a class="btn small primary" href="/report{{ qs() }}">Звіт PDF</a>{% endblock actions %}
 {% block body %}
 {% if last %}<p class="callout info small" role="note">Останній збір: <b>{{ last[2].strftime('%d.%m.%Y %H:%M') }} UTC</b>, стан «{{ last[4] }}».
  Історія спостережень — {{ tl.days|length }} {{ 'день' if tl.days|length == 1 else 'дн.' }}{% if tl.days|length < 2 %}: це знімок ринку, а не динаміка. Тренди й сезонність з'являться після кількох тижнів збору{% endif %}.</p>{% endif %}
@@ -13,18 +13,21 @@
  <div class="kpi"><dt>У двох і більше джерелах</dt><dd><span class="num">{{ k.cross_pct|uk }}%</span><small>{{ k.cross }} вакансій</small></dd></div>
  <div class="kpi"><dt>Словник навичок</dt><dd><span class="num">{{ c.dict[1] if c.dict else '—' }}</span><small>без LLM, з доказом-цитатою</small></dd></div>
 </dl>
-<h2 style="margin-top:var(--s5)">Головне про ринок</h2>
+<h2 class="mt5">Головне про ринок</h2>
 {% if findings %}<ol class="finding-list">{% for f in findings %}
- <li class="finding"><div class="v">{{ f.value|uk }}</div><div><h3>{{ f.label }}</h3><p>{{ f.text|uk }}</p>
+ <li class="finding"><div class="v">{{ f.value|uk }}</div><div><h3>{{ f.label }}</h3>
+<p>{{ f.text|uk }}</p>
   <p class="meta">{{ f.n }} з {{ f.of }}{% if f.caveat %} · {{ f.caveat }}{% endif %} · <a href="{{ f.href|urlencode }}{{ qs() }}">Детальніше</a></p></div></li>{% endfor %}</ol>
 {% else %}<p class="empty">Для цього періоду й вибірки замало вакансій, щоб показати висновки: потрібно щонайменше 30.</p>{% endif %}
 <h2>У цифрах</h2>
 <div class="grid">
- <section class="panel" aria-labelledby="h-skills"><div class="panel-head"><h3 id="h-skills">Найчастіші навички</h3><a href="/skills{{ qs() }}">Усі навички</a></div>
+ <section class="panel" aria-labelledby="h-skills"><div class="panel-head"><h3 id="h-skills">Найчастіші навички</h3>
+<a href="/skills{{ qs() }}">Усі навички</a></div>
   <p class="cap mut small">Частка вакансій, де навичку знайдено в тексті.</p>{{ bars('b-skills', skills, total, 'вакансій') }}</section>
  <section class="panel" aria-labelledby="h-lv"><h3 id="h-lv">Рівень у назві</h3>
   <p class="cap mut small">Лише там, де рівень указано в назві.</p>{{ bars('b-lv', m.levels, total, 'вакансій') }}</section>
- <section class="panel" aria-labelledby="h-fw"><div class="panel-head"><h3 id="h-fw">Фреймворки автоматизації</h3><a href="/stacks{{ qs() }}">Стеки</a></div>
+ <section class="panel" aria-labelledby="h-fw"><div class="panel-head"><h3 id="h-fw">Фреймворки автоматизації</h3>
+<a href="/stacks{{ qs() }}">Стеки</a></div>
   <p class="cap mut small">Частка вакансій з автоматизацією, що згадують фреймворк.</p>{{ bars('b-fw', fw, None, 'вакансій з автоматизацією') }}</section>
  <section class="panel" aria-labelledby="h-src"><h3 id="h-src">Звідки вакансії</h3>
   <p class="cap mut small">Частка вакансій, що мають оголошення в джерелі. Одна вакансія може бути в кількох.</p>{{ bars('b-src', src, total, 'вакансій') }}</section>
@@ -32,11 +35,11 @@
   <p class="cap mut small">Лише оголошення Djinni: у інших джерел поля немає.</p>{{ bars('b-fmt', m.work_format, m.djinni_listings, 'оголошень Djinni') }}</section>
  <section class="panel chart" aria-labelledby="h-tl"><h3 id="h-tl">Нові й активні за днями</h3>
   <p class="cap mut small">Оголошення, вперше побачені збором, і ті, що були активні в цей день.</p>
-  <figure id="timeline" style="margin:0"></figure>
+  <figure class="m0" id="timeline"></figure>
   <p id="timeline-label" hidden>Лінійний графік: кількість нових і активних оголошень за днями</p>
   <script type="application/json" id="timeline-data">{{ tl|tojson }}</script></section>
 </div>
 <h2>Як читати</h2>
 <p class="mut"><b>Вакансія</b> тут — група оголошень, які дедуплікація визнала однією вакансією. Частки рахуються від числа вакансій, а знаменник указано біля кожного числа.
  «QA-подібні» — евристика за назвою й навичками, а не класифікація ролі. Це опублікований попит, а не фактичні наймання.</p>
-{% endif %}{% endblock %}
+{% endif %}{% endblock body %}

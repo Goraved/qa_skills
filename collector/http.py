@@ -1,4 +1,5 @@
 """Polite HTTP: one process-wide per-host rate limit, bounded retries, stop on repeated 429."""
+
 import ssl
 import time
 import urllib.error

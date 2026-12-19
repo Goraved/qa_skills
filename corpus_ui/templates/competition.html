@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% from "_m.html" import csv with context %}
-{% block title %}Конкуренція на Djinni{% endblock %}
-{% block head %}<h1>Конкуренція на Djinni</h1><p class="lede">Перегляди й відгуки з карток списку. Відгуки «за 30 днів» і «за весь час» — різні величини, тому розбивки нижче беруть лише формат «за 30 днів» ({{ c.window.n if c.window else 0 }} оголошень).</p>{% endblock %}
-{% block actions %}{{ csv('competition') }}{% endblock %}
+{% block title %}Конкуренція на Djinni{% endblock title %}
+{% block head %}<h1>Конкуренція на Djinni</h1>
+<p class="lede">Перегляди й відгуки з карток списку. Відгуки «за 30 днів» і «за весь час» — різні величини, тому розбивки нижче беруть лише формат «за 30 днів» ({{ c.window.n if c.window else 0 }} оголошень).</p>{% endblock head %}
+{% block actions %}{{ csv('competition') }}{% endblock actions %}
 {% block body %}
 {% if not c.all %}<p class="empty">Немає оголошень Djinni з переглядами й відгуками за вибрані фільтри.</p>{% else %}
 <p class="callout info small" role="note">Це останні значення на момент збору, а не значення за вибраний період, і один знімок. Динаміку й швидкість зростання покаже лише накопичена історія.</p>
@@ -14,15 +15,17 @@
  <div class="legend" id="scatter-legend" role="group" aria-label="Формати роботи"></div><div id="scatter"></div>
  <p id="scatter-label" hidden>Діаграма розсіювання: {{ n_pts }} оголошень Djinni, перегляди проти відгуків за 30 днів</p>
  <script type="application/json" id="scatter-data">{{ pts_json|safe }}</script></section>{% endif %}
-<div class="grid" style="margin-top:var(--s5)">
+<div class="grid mt5">
 {% for title, rows in [('За форматом роботи', c.by_format), ('За рівнем у назві', c.by_level), ('За галуззю', c.by_domain)] %}
-<section class="panel"><h3>{{ title }}</h3><p class="cap mut small">Лише групи з 4+ оголошеннями.</p>
+<section class="panel"><h3>{{ title }}</h3>
+<p class="cap mut small">Лише групи з 4+ оголошеннями.</p>
 {% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table class="sortable"><thead><tr><th scope="col">Група</th><th scope="col" class="n">n</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n" data-v="{{ r.per100 }}">{{ r.per100|uk }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty">Замало оголошень.</p>{% endif %}</section>{% endfor %}
 </div>
-<div class="grid" style="margin-top:var(--s5)">
+<div class="grid mt5">
 {% for title, rows in [('Найбільше відгуків', c.top), ('Найменше відгуків при 100+ переглядах', c.quiet)] %}
-<section class="panel"><h3>{{ title }}</h3>{% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table><thead><tr><th scope="col">Вакансія</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th></tr></thead>
+<section class="panel"><h3>{{ title }}</h3>
+{% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table><thead><tr><th scope="col">Вакансія</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td><a href="/vacancy/djinni/{{ r.id }}{{ qs() }}">{{ r.title[:44] }}</a><div class="small mut">{{ r.company }}</div></td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n">{{ r.per100|uk }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">Немає даних.</p>{% endif %}</section>{% endfor %}
-</div>{% endif %}{% endblock %}
+</div>{% endif %}{% endblock body %}

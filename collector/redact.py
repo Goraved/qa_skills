@@ -3,6 +3,7 @@
 Vacancy descriptions sometimes carry a recruiter's contact. It is not needed for market analysis, so only the
 placeholder is kept; `raw_payload_hash` of the original still lets a stored row be matched to its source.
 """
+
 import re
 
 VERSION = 1

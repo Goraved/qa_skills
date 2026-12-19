@@ -8,6 +8,7 @@ is VETOED. Groups grow by merging two clusters only when no member of one is vet
 chains such as A~B, B~C but A!=C cannot form. Everything is rebuilt from scratch on each run; humans correct it through
 vacancy_match_overrides.
 """
+
 import json
 import os
 import re
@@ -24,24 +25,68 @@ from collector.skills import choose_text
 
 VERSION = "dedup_v1"
 PARAMS = {
-    "title_same": 0.8,              # same company and a near-identical title ...
-    "title_same_text": 0.3,         # ... plus at least some shared text (when both texts are long enough)
-    "title_similar": 0.5,           # same company, only a similar title: needs near-identical text
+    "title_same": 0.8,  # same company and a near-identical title ...
+    "title_same_text": 0.3,  # ... plus at least some shared text (when both texts are long enough)
+    "title_similar": 0.5,  # same company, only a similar title: needs near-identical text
     "text_identical": 0.9,
-    "unknown_company_text": 0.85,   # a side without a company name needs near-identical text and a similar title
-    "min_shingles": 40,             # shorter texts (DOU RSS gives ~230 chars of company boilerplate) prove nothing
+    "unknown_company_text": 0.85,  # a side without a company name needs near-identical text and a similar title
+    "min_shingles": 40,  # shorter texts (DOU RSS gives ~230 chars of company boilerplate) prove nothing
     "shingle_words": 4,
 }
 
 _LEGAL = re.compile(r"\b(?:ltd|llc|inc|corp|gmbh|ooo|тов|пп|фоп|group|ukraine|україна)\b\.?", re.IGNORECASE)
-_LEVELS = [(0, r"trainee|intern|стаж|інтерн"), (1, r"junior|джуніор|\bjr\b"), (2, r"middle|\bmid\b|мідл"),
-           (3, r"senior|сеньйор|\bsr\b"), (4, r"\blead\b|head of|principal|\bstaff\b|\bлід\b|керівник")]
-_ROLES = {"manual": r"manual|мануал|ручн", "automation": r"automat|\baqa\b|sdet|автоматиз|автотест|\bqaa\b",
-          "performance": r"performance|load test|навантаж", "security": r"security|pentest|penetration|безпек",
-          "hardware": r"hardware|embedded|firmware|апаратн|ембедд|прошивк", "devops": r"devops|\bsre\b"}
-_TITLE_NOISE = {"remote", "віддалено", "ukraine", "україна", "kyiv", "київ", "lviv", "львів", "poland", "польща", "full",
-                "time", "hybrid", "гібрид", "relocation", "engineer", "інженер", "specialist", "спеціаліст", "and", "or",
-                "та", "i", "in", "в", "для", "for", "the", "a", "with", "з", "на", "до", "фахівець", "team"}
+_LEVELS = [
+    (0, r"trainee|intern|стаж|інтерн"),
+    (1, r"junior|джуніор|\bjr\b"),
+    (2, r"middle|\bmid\b|мідл"),
+    (3, r"senior|сеньйор|\bsr\b"),
+    (4, r"\blead\b|head of|principal|\bstaff\b|\bлід\b|керівник"),
+]
+_ROLES = {
+    "manual": r"manual|мануал|ручн",
+    "automation": r"automat|\baqa\b|sdet|автоматиз|автотест|\bqaa\b",
+    "performance": r"performance|load test|навантаж",
+    "security": r"security|pentest|penetration|безпек",
+    "hardware": r"hardware|embedded|firmware|апаратн|ембедд|прошивк",
+    "devops": r"devops|\bsre\b",
+}
+_TITLE_NOISE = {
+    "remote",
+    "віддалено",
+    "ukraine",
+    "україна",
+    "kyiv",
+    "київ",
+    "lviv",
+    "львів",
+    "poland",
+    "польща",
+    "full",
+    "time",
+    "hybrid",
+    "гібрид",
+    "relocation",
+    "engineer",
+    "інженер",
+    "specialist",
+    "спеціаліст",
+    "and",
+    "or",
+    "та",
+    "i",
+    "in",
+    "в",
+    "для",
+    "for",
+    "the",
+    "a",
+    "with",
+    "з",
+    "на",
+    "до",
+    "фахівець",
+    "team",
+}
 
 
 @dataclass(eq=False)  # identity hash: Facts objects are used in sets of pairs
@@ -49,13 +94,13 @@ class Facts:
     source: str
     external_id: str
     title: str
-    company: str | None          # normalized key; None = unknown
+    company: str | None  # normalized key; None = unknown
     levels: frozenset
     roles: frozenset
     title_tokens: frozenset
     shingles: frozenset
     first_seen: object = None
-    company_name: str | None = None   # as shown by the source, for reports
+    company_name: str | None = None  # as shown by the source, for reports
     key: tuple = field(init=False)
 
     def __post_init__(self):
@@ -71,7 +116,7 @@ def company_key(name: str | None) -> str | None:
 
 def title_facts(title: str, company_name: str | None = None):
     t = normalize_text(title).lower()
-    if company_name:   # DOU titles end with "в <Company>, <format>"
+    if company_name:  # DOU titles end with "в <Company>, <format>"
         t = re.split(r"\s+в\s+" + re.escape(company_name.lower()), t)[0]
     levels = frozenset(lv for lv, rx in _LEVELS if re.search(rx, t))
     roles = frozenset(r for r, rx in _ROLES.items() if re.search(rx, t))
@@ -81,7 +126,7 @@ def title_facts(title: str, company_name: str | None = None):
 
 def shingle_set(text: str, n: int) -> frozenset:
     words = re.findall(r"\w+", text.lower())
-    return frozenset(" ".join(words[i:i + n]) for i in range(max(0, len(words) - n + 1)))
+    return frozenset(" ".join(words[i : i + n]) for i in range(max(0, len(words) - n + 1)))
 
 
 def jaccard(a: frozenset, b: frozenset) -> float:
@@ -113,12 +158,22 @@ def evaluate(a: Facts, b: Facts, different: set):
             return link, "vetoed", veto, scores
         return None
     enough_text = min(len(a.shingles), len(b.shingles)) >= p["min_shingles"]
-    if same_company and ((title_sim >= p["title_same"] and (text_sim >= p["title_same_text"] or not enough_text))
-                         or (title_sim >= p["title_similar"] and enough_text and text_sim >= p["text_identical"]
-                             and bool(a.levels) == bool(b.levels))):   # "QA" vs "Senior QA" with one text: not proven
+    if same_company and (
+        (title_sim >= p["title_same"] and (text_sim >= p["title_same_text"] or not enough_text))
+        or (
+            title_sim >= p["title_similar"]
+            and enough_text
+            and text_sim >= p["text_identical"]
+            and bool(a.levels) == bool(b.levels)
+        )
+    ):  # "QA" vs "Senior QA" with one text: not proven
         return link, "merged", "same_company", scores
-    if (not a.company or not b.company) and enough_text and text_sim >= p["unknown_company_text"] \
-            and title_sim >= p["title_similar"]:
+    if (
+        (not a.company or not b.company)
+        and enough_text
+        and text_sim >= p["unknown_company_text"]
+        and title_sim >= p["title_similar"]
+    ):
         return link, "merged", "unknown_company_text", scores
     if same_company and title_sim >= p["title_similar"]:
         return "same_company_similar_role", "candidate", "same_company_similar_title", scores
@@ -136,8 +191,15 @@ def cluster(facts: list[Facts], edges: list, different: set, same: set):
         ra, rb = owner[ka], owner[kb]
         if ra == rb:
             continue
-        clash = next((veto_reason(by_key[x], by_key[y], different)
-                      for x in members[ra] for y in members[rb] if veto_reason(by_key[x], by_key[y], different)), None)
+        clash = next(
+            (
+                veto_reason(by_key[x], by_key[y], different)
+                for x in members[ra]
+                for y in members[rb]
+                if veto_reason(by_key[x], by_key[y], different)
+            ),
+            None,
+        )
         if clash and frozenset((ka, kb)) not in same:
             blocked.append((ka, kb, clash))
             continue
@@ -160,15 +222,28 @@ def load_facts(conn) -> list[Facts]:
             "and d.for_content_hash = l.current_hash "
             "left join lateral (select payload from vacancy_metric_observations o where o.source = l.source "
             "and o.external_id = l.external_id and o.payload ? 'company' order by observed_at desc limit 1) o on true "
-            "order by l.source, l.external_id")
+            "order by l.source, l.external_id"
+        )
         rows = cur.fetchall()
     out = []
     for source, ext, title, slug, first_seen, payload, detail, obs_company in rows:
         name = _company_name(source, slug, payload, detail, obs_company)
         text, _src = choose_text(payload, detail.get("description") if detail else None)
         levels, roles, tokens = title_facts(title or "", name)
-        out.append(Facts(source, ext, title or "", company_key(name), levels, roles, tokens,
-                         shingle_set(text, PARAMS["shingle_words"]), first_seen, name))
+        out.append(
+            Facts(
+                source,
+                ext,
+                title or "",
+                company_key(name),
+                levels,
+                roles,
+                tokens,
+                shingle_set(text, PARAMS["shingle_words"]),
+                first_seen,
+                name,
+            )
+        )
     return out
 
 
@@ -190,7 +265,8 @@ def _company_name(source, slug, payload, detail, obs_company):
 def load_overrides(conn):
     different, same = set(), set()
     for a_s, a_i, b_s, b_i, verdict in conn.execute(
-            "select a_source, a_external_id, b_source, b_external_id, verdict from vacancy_match_overrides"):
+        "select a_source, a_external_id, b_source, b_external_id, verdict from vacancy_match_overrides"
+    ):
         (different if verdict == "different" else same).add(frozenset(((a_s, a_i), (b_s, b_i))))
     return different, same
 
@@ -206,14 +282,20 @@ def build(facts: list[Facts], different: set, same: set):
     for group in by_company.values():
         pairs.update(combinations(group, 2))
     for u in unknown:
-        pairs.update((u, f) if (u.source, u.external_id) < (f.source, f.external_id) else (f, u) for f in facts if f is not u)
+        pairs.update(
+            (u, f) if (u.source, u.external_id) < (f.source, f.external_id) else (f, u) for f in facts if f is not u
+        )
     edges, decisions = [], []
     for a, b in sorted(pairs, key=lambda p: (p[0].key, p[1].key)):
         forced = frozenset((a.key, b.key)) in same
         res = evaluate(a, b, different)
         if forced:
-            res = (res[0] if res else ("same_source_repost" if a.source == b.source else "cross_source_duplicate"),
-                   "merged", "manual_same", res[3] if res else {"title": 0.0, "text": 0.0})
+            res = (
+                res[0] if res else ("same_source_repost" if a.source == b.source else "cross_source_duplicate"),
+                "merged",
+                "manual_same",
+                res[3] if res else {"title": 0.0, "text": 0.0},
+            )
         if res is None:
             continue
         link, decision, reason, scores = res
@@ -230,17 +312,21 @@ def build(facts: list[Facts], different: set, same: set):
 
 def save(conn, facts, members, decisions) -> int:
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute("insert into vacancy_match_runs(algorithm_version, params, listing_count, group_count) "
-                    "values (%s,%s,%s,%s) returning match_run_id",
-                    (VERSION, Jsonb(PARAMS), len(facts), len(members)))
+        cur.execute(
+            "insert into vacancy_match_runs(algorithm_version, params, listing_count, group_count) "
+            "values (%s,%s,%s,%s) returning match_run_id",
+            (VERSION, Jsonb(PARAMS), len(facts), len(members)),
+        )
         run_id = cur.fetchone()[0]
         rows = [(run_id, gid, s, e) for gid, root in enumerate(sorted(members), 1) for s, e in sorted(members[root])]
-        cur.executemany("insert into vacancy_match_groups(match_run_id, group_id, source, external_id) "
-                        "values (%s,%s,%s,%s)", rows)
+        cur.executemany(
+            "insert into vacancy_match_groups(match_run_id, group_id, source, external_id) values (%s,%s,%s,%s)", rows
+        )
         cur.executemany(
             "insert into vacancy_match_decisions values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            [(run_id, *a, *b, link, dec, reason, Jsonb(sc)) for a, b, link, dec, reason, sc in decisions])
-    conn.commit()   # the block above is only a savepoint when an earlier read already opened a transaction
+            [(run_id, *a, *b, link, dec, reason, Jsonb(sc)) for a, b, link, dec, reason, sc in decisions],
+        )
+    conn.commit()  # the block above is only a savepoint when an earlier read already opened a transaction
     return run_id
 
 
@@ -254,7 +340,9 @@ def main(argv=None) -> int:
     run_id = save(conn, facts, members, decisions)
     sizes = Counter(len(m) for m in members.values())
     kinds = Counter((d[2], d[3]) for d in decisions)
-    print(f"match_run {run_id} ({VERSION}): {len(facts)} listings -> {len(members)} groups; sizes {dict(sorted(sizes.items()))}")
+    print(
+        f"match_run {run_id} ({VERSION}): {len(facts)} listings -> {len(members)} groups; sizes {dict(sorted(sizes.items()))}"
+    )
     print("company unknown:", Counter(f.source for f in facts if not f.company))
     for (link, dec), n in sorted(kinds.items()):
         print(f"  {link:26} {dec:18} {n}")

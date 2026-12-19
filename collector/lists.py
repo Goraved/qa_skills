@@ -3,6 +3,7 @@
 They add what the RSS lacks (city, salary, views, applications, domain...) as per-run observations.
 Items are marked `from_list`, so a list never rewrites the text of a vacancy the RSS already stored.
 """
+
 import hashlib
 import json
 import re
@@ -18,11 +19,21 @@ def _item(source, ext_id, url, title, company_slug, description, fields, observa
     original = {"title": title, "description": description, **fields}
     clean, redacted = redact_obj(original)
     raw = json.dumps(clean, ensure_ascii=False, sort_keys=True)
-    return Item(source=source, external_id=ext_id, url=url, title=title, company_slug=company_slug,
-                published_at=None, description=description, raw_xml=raw,
-                raw_payload_hash=hashlib.sha256(json.dumps(original, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
-                content_hash=content_hash(title, description), observation=observation, from_list=True,
-                redaction_count=redacted)
+    return Item(
+        source=source,
+        external_id=ext_id,
+        url=url,
+        title=title,
+        company_slug=company_slug,
+        published_at=None,
+        description=description,
+        raw_xml=raw,
+        raw_payload_hash=hashlib.sha256(json.dumps(original, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
+        content_hash=content_hash(title, description),
+        observation=observation,
+        from_list=True,
+        redaction_count=redacted,
+    )
 
 
 # ---------------------------------------------------------------- DOU
@@ -38,10 +49,24 @@ def parse_dou_list(markup: str) -> list[Item]:
         m = a and _ID_PATTERNS["dou"].search(a.group(1))
         if not m:
             raise FeedError("dou list: vacancy block without a recognizable link")
-        fields = {"company": _first(r'class="company"[^>]*>(.*?)</a>', li), "city": _first(r'class="cities[^"]*">(.*?)</span>', li),
-                  "salary_raw": _first(r'class="salary">(.*?)</span>', li), "date_label": _first(r'class="date">(.*?)</div>', li)}
-        items.append(_item("dou", m.group("id"), a.group(1).split("?")[0], normalize_text(a.group(2)), m.group("company"),
-                           _first(r'class="sh-info">(.*?)</div>', li) or "", fields, {"payload": fields}))
+        fields = {
+            "company": _first(r'class="company"[^>]*>(.*?)</a>', li),
+            "city": _first(r'class="cities[^"]*">(.*?)</span>', li),
+            "salary_raw": _first(r'class="salary">(.*?)</span>', li),
+            "date_label": _first(r'class="date">(.*?)</div>', li),
+        }
+        items.append(
+            _item(
+                "dou",
+                m.group("id"),
+                a.group(1).split("?")[0],
+                normalize_text(a.group(2)),
+                m.group("company"),
+                _first(r'class="sh-info">(.*?)</div>', li) or "",
+                fields,
+                {"payload": fields},
+            )
+        )
     return items
 
 
@@ -72,10 +97,17 @@ def fetch_dou_list(fetcher, url):
     seen = {i.external_id for i in items}
     for _ in range(DOU_MAX_BATCHES):
         body = urlencode({"csrfmiddlewaretoken": token, "count": len(items)}).encode()
-        status, text, _h = fetcher.request(xhr, data=body, headers={
-            "X-CSRFToken": token, "Cookie": f"csrftoken={token}",  # Django checks the cookie against the header
-            "Referer": url, "X-Requested-With": "XMLHttpRequest",
-            "Content-Type": "application/x-www-form-urlencoded"})
+        status, text, _h = fetcher.request(
+            xhr,
+            data=body,
+            headers={
+                "X-CSRFToken": token,
+                "Cookie": f"csrftoken={token}",  # Django checks the cookie against the header
+                "Referer": url,
+                "X-Requested-With": "XMLHttpRequest",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
         if status != 200:
             return status, items, f"HTTP {status} after {len(items)} vacancies"
         try:
@@ -93,10 +125,18 @@ def fetch_dou_list(fetcher, url):
 
 
 # ---------------------------------------------------------------- Djinni
-_ICON_FIELDS = {"laptop": "work_format", "geo-alt": "location", "lightning-charge": "experience",
-                "translate": "english", "briefcase": "domain"}
-_ICON = re.compile(r'#(laptop|geo-alt|lightning-charge|translate|briefcase)"></use></svg>(.*?)'
-                   r'(?=<svg|<div class="job-item__tags"|<div class="fs-4 my-2")', re.DOTALL)
+_ICON_FIELDS = {
+    "laptop": "work_format",
+    "geo-alt": "location",
+    "lightning-charge": "experience",
+    "translate": "english",
+    "briefcase": "domain",
+}
+_ICON = re.compile(
+    r'#(laptop|geo-alt|lightning-charge|translate|briefcase)"></use></svg>(.*?)'
+    r'(?=<svg|<div class="job-item__tags"|<div class="fs-4 my-2")',
+    re.DOTALL,
+)
 
 
 def _count(raw):
@@ -122,18 +162,36 @@ def parse_djinni_list(markup: str) -> list[Item]:
         text = re.search(r'<span class="js-original-text[^>]*>(.*?)</span>\s*<a href="#job-item', card, re.DOTALL)
         fields = {_ICON_FIELDS[i]: normalize_text(t) for i, t in _ICON.findall(card)}
         fields["company"] = _first(r'<span class="fs-5 text-secondary fw-medium">(.*?)</span>', card)
-        fields["company_tags"] = [normalize_text(t) for t in re.findall(r'badge badge-job-tag">(.*?)</span>', card, re.DOTALL)]
+        fields["company_tags"] = [
+            normalize_text(t) for t in re.findall(r'badge badge-job-tag">(.*?)</span>', card, re.DOTALL)
+        ]
         views = _first(r'#eye"></use></svg>(.*?)</span>', card)
         apps = _first(r'#people"></use></svg>(.*?)</span>', card)
         level = re.search(r'title="Рівень зарплати[^"]*"\s*>\s*(\$+)\s*</span>', card)
         stamp = re.search(r'title="(\d\d:\d\d \d\d\.\d\d\.\d{4})"[^>]*>\s*<svg[^>]*><use href="[^"]*#clock"', card)
-        obs = {"views_raw": views, "views": _count(views), "applications_raw": apps, "applications": _count(apps),
-               "applications_window_days": _window_days(apps),
-               "salary_level": len(level.group(1)) if level else None,
-               "source_updated_raw": stamp.group(1) if stamp else None,
-               "source_updated_label": _first(r'(оновлено[^<]*)', card), "payload": fields}
-        items.append(_item("djinni", jid, "https://djinni.co" + link.group(1), normalize_text(title.group(1)), None,
-                           text.group(1) if text else "", fields, obs))
+        obs = {
+            "views_raw": views,
+            "views": _count(views),
+            "applications_raw": apps,
+            "applications": _count(apps),
+            "applications_window_days": _window_days(apps),
+            "salary_level": len(level.group(1)) if level else None,
+            "source_updated_raw": stamp.group(1) if stamp else None,
+            "source_updated_label": _first(r"(оновлено[^<]*)", card),
+            "payload": fields,
+        }
+        items.append(
+            _item(
+                "djinni",
+                jid,
+                "https://djinni.co" + link.group(1),
+                normalize_text(title.group(1)),
+                None,
+                text.group(1) if text else "",
+                fields,
+                obs,
+            )
+        )
     return items
 
 

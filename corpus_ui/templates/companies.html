@@ -1,10 +1,11 @@
 {% extends "base.html" %}{% from "_m.html" import csv, empty_note with context %}
-{% block title %}Компанії{% endblock %}
-{% block head %}<h1>Компанії</h1><p class="lede">За кількістю вакансій. Назви беруться з джерел як є, без злиття, тож одна компанія може траплятися під двома написаннями; рекрутингові агенції рахуються як роботодавці.</p>{% endblock %}
-{% block actions %}{{ csv('companies') }}{% endblock %}
+{% block title %}Компанії{% endblock title %}
+{% block head %}<h1>Компанії</h1>
+<p class="lede">За кількістю вакансій. Назви беруться з джерел як є, без злиття, тож одна компанія може траплятися під двома написаннями; рекрутингові агенції рахуються як роботодавці.</p>{% endblock head %}
+{% block actions %}{{ csv('companies') }}{% endblock actions %}
 {% block body %}
 {{ empty_note(rows) }}{% if rows %}
 <div class="toolbar"><div><label class="small mut" for="q">Пошук компанії</label><br><input id="q" type="search" data-filter="co-t"></div><p class="small mut" id="co-t-count" aria-live="polite"></p></div>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Таблиця компаній"><table class="sortable" id="co-t"><thead><tr><th scope="col">Компанія</th><th scope="col" class="n">Вакансій</th><th scope="col" class="n">Оголошень</th><th scope="col">Джерела</th><th scope="col">Галузь</th><th scope="col">Рівні</th><th scope="col" data-nosort>Найчастіші навички</th><th scope="col" class="n">Перегляди (мед.)</th></tr></thead>
 <tbody>{% for c in rows %}<tr><td>{{ c.company }}</td><td class="n">{{ c.groups }}</td><td class="n">{{ c.listings }}</td><td class="small">{{ c.sources|join(', ') }}</td><td class="small">{{ c.domain or '—' }}</td><td class="small">{{ c.levels|join(', ') or '—' }}</td>
-<td class="small">{% for s in c.top %}<span class="tag">{{ s }}</span> {% endfor %}</td><td class="n">{{ c.views if c.views is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endblock %}
+<td class="small">{% for s in c.top %}<span class="tag">{{ s }}</span> {% endfor %}</td><td class="n">{{ c.views if c.views is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endblock body %}

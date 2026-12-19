@@ -1,4 +1,5 @@
 """Synthetic feeds and a fake fetcher. Texts are invented, not copied from real vacancies."""
+
 from email.message import Message
 
 from collector.http import RateLimited
@@ -28,30 +29,34 @@ def headers(cookie=None):
 
 def dou_li(i, city="Київ", salary="$1000–2000"):
     sal = f'<span class="salary">{salary}</span>' if salary else ""
-    return (f'<li class="l-vacancy"><div class="date">17 грудня</div><div class="title">'
-            f'<a class="vt" href="https://jobs.dou.ua/companies/acme/vacancies/{i}/"\n>QA Engineer {i}</a>&nbsp;'
-            f'<strong>в&nbsp;<a class="company" href="https://jobs.dou.ua/companies/acme/vacancies/">'
-            f'<img alt="">&nbsp;Acme</a></strong>{sal}<span class="cities bi"> {city}</span></div>'
-            f'<div class="sh-info">Snippet for {i}</div></li>')
+    return (
+        f'<li class="l-vacancy"><div class="date">17 грудня</div><div class="title">'
+        f'<a class="vt" href="https://jobs.dou.ua/companies/acme/vacancies/{i}/"\n>QA Engineer {i}</a>&nbsp;'
+        f'<strong>в&nbsp;<a class="company" href="https://jobs.dou.ua/companies/acme/vacancies/">'
+        f'<img alt="">&nbsp;Acme</a></strong>{sal}<span class="cities bi"> {city}</span></div>'
+        f'<div class="sh-info">Snippet for {i}</div></li>'
+    )
 
 
 def djinni_card(i, views="279 переглядів", apps="76 відгуків", level="$$", domain="Fintech"):
     lvl = f'<span title="Рівень зарплати відносно інших вакансій: $ — нижче">{level}</span>' if level else ""
     apps_span = f'<span><svg><use href="/x.svg#people"></use></svg> {apps} </span>' if apps else ""
-    return (f'<div id="job-item-{i}" class="job-item"><a href="/jobs/{i}-qa-engineer/" class="job_item__header-link">'
-            f'<h2 class="job-item__position fs-4">QA Engineer {i}</h2>{lvl}'
-            f'<span class="fs-5 text-secondary fw-medium">Acme</span></a>'
-            f'<div class="fw-medium text-gray-800"><span><svg><use href="/x.svg#laptop"></use></svg> Тільки віддалено </span>'
-            f'<span><svg><use href="/x.svg#geo-alt"></use></svg> <span> <span class="location-text">Україна</span> </span></span>'
-            f'<span><svg><use href="/x.svg#lightning-charge"></use></svg> 3 роки досвіду </span>'
-            f'<span><svg><use href="/x.svg#translate"></use></svg> Англійська - B2 </span>'
-            f'<span><svg><use href="/x.svg#briefcase"></use></svg> {domain} </span></div>'
-            f'<div class="job-item__tags"><span class="badge badge-job-tag"> Продуктова компанія </span></div>'
-            f'<div class="fs-4 my-2"><div id="job-description-{i}"><span class="js-truncated-text">Short</span>'
-            f'<span class="js-original-text d-none"><p>Full text for {i}</p></span>'
-            f'<a href="#job-item-{i}" data-toggle="show-more">Більше</a></div></div>'
-            f'<div><span><svg><use href="/x.svg#eye"></use></svg> {views} </span>{apps_span}'
-            f'<span title="12:32 19.12.2026"><svg><use href="/x.svg#clock"></use></svg> оновлено 8 год. тому </span></div></div>')
+    return (
+        f'<div id="job-item-{i}" class="job-item"><a href="/jobs/{i}-qa-engineer/" class="job_item__header-link">'
+        f'<h2 class="job-item__position fs-4">QA Engineer {i}</h2>{lvl}'
+        f'<span class="fs-5 text-secondary fw-medium">Acme</span></a>'
+        f'<div class="fw-medium text-gray-800"><span><svg><use href="/x.svg#laptop"></use></svg> Тільки віддалено </span>'
+        f'<span><svg><use href="/x.svg#geo-alt"></use></svg> <span> <span class="location-text">Україна</span> </span></span>'
+        f'<span><svg><use href="/x.svg#lightning-charge"></use></svg> 3 роки досвіду </span>'
+        f'<span><svg><use href="/x.svg#translate"></use></svg> Англійська - B2 </span>'
+        f'<span><svg><use href="/x.svg#briefcase"></use></svg> {domain} </span></div>'
+        f'<div class="job-item__tags"><span class="badge badge-job-tag"> Продуктова компанія </span></div>'
+        f'<div class="fs-4 my-2"><div id="job-description-{i}"><span class="js-truncated-text">Short</span>'
+        f'<span class="js-original-text d-none"><p>Full text for {i}</p></span>'
+        f'<a href="#job-item-{i}" data-toggle="show-more">Більше</a></div></div>'
+        f'<div><span><svg><use href="/x.svg#eye"></use></svg> {views} </span>{apps_span}'
+        f'<span title="12:32 19.12.2026"><svg><use href="/x.svg#clock"></use></svg> оновлено 8 год. тому </span></div></div>'
+    )
 
 
 class FakeFetcher:

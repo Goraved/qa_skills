@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{% endblock %} · QA SKILLS</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Аналітика ринку QA-вакансій: навички, рівні, стеки, компанії, зарплати">
+<meta name="keywords" content="QA, тестування, вакансії, навички, аналітика ринку">
+<title>{% block title %}{% endblock title %} · QA SKILLS</title>
 <script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
@@ -21,14 +24,15 @@
  <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small></div>
  <button type="button" class="btn small" id="menu" aria-expanded="false" aria-controls="nav">Розділи</button>
  <nav id="nav" aria-label="Розділи">
- {% for title, items in groups %}<h2 class="nav-h">{{ title }}</h2><ul>
+ {% for title, items in groups %}<h2 class="nav-h">{{ title }}</h2>
+<ul>
   {% for href, label in items %}<li><a href="{{ href }}{{ qs() }}"{% if path == href or (href != '/' and path.startswith(href)) %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}
  </ul>{% endfor %}
  </nav>
  <div class="side-foot"><button type="button" class="btn small" id="theme">Тема</button></div>
 </aside>
 <main id="main" tabindex="-1">
- <header class="page-head"><div>{% block head %}{% endblock %}</div><div>{% block actions %}{% endblock %}</div></header>
+ <header class="page-head"><div>{% block head %}{% endblock head %}</div><div>{% block actions %}{% endblock actions %}</div></header>
  {% block filters %}
  <form class="filters" method="get" action="{{ path }}" aria-label="Вибірка й період">
   {% for k, v in request.args.items(multi=True) if k not in ('scope', 'from', 'to') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
@@ -39,8 +43,8 @@
    <div><label for="f-to">до (включно)</label><input id="f-to" type="date" name="to" value="{{ to_ }}"></div>
    <button class="btn primary">Застосувати</button>{% if from_ or to_ or scope == 'all' %}<a class="btn" href="{{ path }}">Скинути</a>{% endif %}</div>
  </form>
- {% endblock %}
- {% block body %}{% endblock %}
+ {% endblock filters %}
+ {% block body %}{% endblock body %}
 </main>
 </div>
 </body></html>

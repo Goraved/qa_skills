@@ -2,6 +2,7 @@
 
 Runs on its own schedule, so a silently skipped or failing collect job still turns red.
 """
+
 import os
 import statistics
 import sys
@@ -16,9 +17,13 @@ HISTORY = 7
 def check(conn) -> list[str]:
     """Return a list of problems; empty list = healthy."""
     with conn.cursor() as cur:
-        cur.execute("select extract(epoch from now() - max(finished_at)) / 3600 from collection_runs where status = 'ok'")
+        cur.execute(
+            "select extract(epoch from now() - max(finished_at)) / 3600 from collection_runs where status = 'ok'"
+        )
         age = cur.fetchone()[0]
-        cur.execute("select items_seen from collection_runs where status = 'ok' order by run_id desc limit %s", (HISTORY + 1,))
+        cur.execute(
+            "select items_seen from collection_runs where status = 'ok' order by run_id desc limit %s", (HISTORY + 1,)
+        )
         seen = [row[0] for row in cur.fetchall()]
     if age is None:
         return ["no successful collection run yet"]

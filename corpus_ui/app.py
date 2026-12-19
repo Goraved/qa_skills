@@ -1,4 +1,5 @@
 """Local analytics UI over the corpus in Postgres: `python -m corpus_ui` (DATABASE_URL in the environment)."""
+
 import hmac
 import json
 import os
@@ -17,8 +18,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
 app = Flask(__name__, static_folder=str(ROOT / "public" / "static"))
 _cache = {"at": 0, "value": None}
-DOU_SALARY_REPORTS = (("Літо 2026", "https://dou.ua/lenta/articles/salary-report-qa-summer-2026/"),
-                      ("Літо 2025", "https://dou.ua/lenta/articles/salary-report-qa-summer-2025/"))
+DOU_SALARY_REPORTS = (
+    ("Літо 2026", "https://dou.ua/lenta/articles/salary-report-qa-summer-2026/"),
+    ("Літо 2025", "https://dou.ua/lenta/articles/salary-report-qa-summer-2025/"),
+)
 
 
 @app.before_request
@@ -69,8 +72,12 @@ def filters():
         start, end = export.parse_period(request.args.get("from") or None, request.args.get("to") or None)
     except ValueError:
         abort(400, "bad date: use YYYY-MM-DD and from <= to")
-    return {"qa_only": request.args.get("scope", "qa") != "all", "start": start, "end": end,
-            "sources": [s for s in request.args.getlist("source") if s in export.SOURCES]}
+    return {
+        "qa_only": request.args.get("scope", "qa") != "all",
+        "start": start,
+        "end": end,
+        "sources": [s for s in request.args.getlist("source") if s in export.SOURCES],
+    }
 
 
 def scoped():
@@ -81,7 +88,7 @@ def scoped():
 
 
 def period_label(f):
-    fmt = (lambda d: d.strftime("%d.%m.%Y"))
+    fmt = lambda d: d.strftime("%d.%m.%Y")
     if f["start"] and f["end"]:
         return f"{fmt(f['start'])} – {fmt(f['end'] - timedelta(days=1))}"
     if f["start"]:
@@ -91,7 +98,11 @@ def period_label(f):
 
 def qs(**over):
     """The current scope and period as a query string, so navigation keeps them; `over` adds or replaces keys."""
-    p = {"scope": request.args.get("scope", "qa"), "from": request.args.get("from", ""), "to": request.args.get("to", "")}
+    p = {
+        "scope": request.args.get("scope", "qa"),
+        "from": request.args.get("from", ""),
+        "to": request.args.get("to", ""),
+    }
     p.update(over)
     return "?" + urlencode({k: v for k, v in p.items() if v not in ("", None)})
 
@@ -109,8 +120,14 @@ def thousands(value):
 
 @app.context_processor
 def common():
-    return {"scope": request.args.get("scope", "qa"), "path": request.path, "qs": qs, "from_": request.args.get("from", ""),
-            "to_": request.args.get("to", ""), "dou_reports": DOU_SALARY_REPORTS}
+    return {
+        "scope": request.args.get("scope", "qa"),
+        "path": request.path,
+        "qs": qs,
+        "from_": request.args.get("from", ""),
+        "to_": request.args.get("to", ""),
+        "dou_reports": DOU_SALARY_REPORTS,
+    }
 
 
 # ------------------------------------------------------------------------------------------------ pages
@@ -119,17 +136,46 @@ def overview():
     c, f, rows = scoped()
     o, info = stats.overview(rows), stats.group_info(rows)
     s = stats.stacks(rows)
-    fw = [{"name": m["framework"], "n": m["total"], "pct": stats.pct(m["total"], s["automation_groups"]),
-           "href": f"/skills/{m['framework']}{qs()}"} for m in s["matrix"]]
+    fw = [
+        {
+            "name": m["framework"],
+            "n": m["total"],
+            "pct": stats.pct(m["total"], s["automation_groups"]),
+            "href": f"/skills/{m['framework']}{qs()}",
+        }
+        for m in s["matrix"]
+    ]
     m = stats.market(rows)
     skills = stats.skill_table(rows)["rows"][:15]
     last = c["runs"][0] if c["runs"] else None
-    kpis = {"groups": len(info), "listings": len(rows), "companies": len({g["company"] for g in info.values() if g["company"] != "?"}),
-            "cross": o["cross_groups"], "cross_pct": stats.pct(o["cross_groups"], len(info))}
-    return render_template("overview.html", c=c, o=o, k=kpis, f=f, last=last, findings=stats.insights(rows), fw=fw, m=m,
-                           skills=[{"name": r["skill"], "n": r["groups"], "pct": r["pct"], "href": f"/skills/{r['skill']}{qs()}"} for r in skills],
-                           tl=stats.timeline(rows), total=len(info), period=period_label(f),
-                           src=[{"name": x["source"], "n": x["groups"], "pct": stats.pct(x["groups"], len(info))} for x in o["per_source"]])
+    kpis = {
+        "groups": len(info),
+        "listings": len(rows),
+        "companies": len({g["company"] for g in info.values() if g["company"] != "?"}),
+        "cross": o["cross_groups"],
+        "cross_pct": stats.pct(o["cross_groups"], len(info)),
+    }
+    return render_template(
+        "overview.html",
+        c=c,
+        o=o,
+        k=kpis,
+        f=f,
+        last=last,
+        findings=stats.insights(rows),
+        fw=fw,
+        m=m,
+        skills=[
+            {"name": r["skill"], "n": r["groups"], "pct": r["pct"], "href": f"/skills/{r['skill']}{qs()}"}
+            for r in skills
+        ],
+        tl=stats.timeline(rows),
+        total=len(info),
+        period=period_label(f),
+        src=[
+            {"name": x["source"], "n": x["groups"], "pct": stats.pct(x["groups"], len(info))} for x in o["per_source"]
+        ],
+    )
 
 
 @app.route("/skills")
@@ -160,7 +206,10 @@ def levels():
     _c, _f, rows = scoped()
     t = stats.skills_by_level(rows)
     top = t["rows"][:12]
-    cmp_data = {"levels": [[n, c] for n, c in t["levels"]], "skills": {r["skill"]: [c["pct"] for c in r["cells"]] for r in top}}
+    cmp_data = {
+        "levels": [[n, c] for n, c in t["levels"]],
+        "skills": {r["skill"]: [c["pct"] for c in r["cells"]] for r in top},
+    }
     return render_template("levels.html", t=t, top=top, cmp_json=json.dumps(cmp_data, ensure_ascii=False))
 
 
@@ -174,10 +223,17 @@ def stacks():
 def ai():
     _c, _f, rows = scoped()
     a = stats.ai(rows)
-    return render_template("ai.html", a=a,
-                           ai_levels=[{"name": f"{x['level']} (n={x['n']})", "n": x["k"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
-                           ai_sources=[{"name": x["source"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_source"]],
-                           ai_domains=[{"name": x["domain"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_domain"]])
+    return render_template(
+        "ai.html",
+        a=a,
+        ai_levels=[{"name": f"{x['level']} (n={x['n']})", "n": x["k"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
+        ai_sources=[
+            {"name": x["source"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_source"]
+        ],
+        ai_domains=[
+            {"name": x["domain"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_domain"]
+        ],
+    )
 
 
 @app.route("/companies")
@@ -190,8 +246,17 @@ def companies():
 def competition():
     _c, _f, rows = scoped()
     comp = stats.competition(rows)
-    pts = [{"x": r["views"], "y": r["applications"], "t": r["title"][:48], "c": r["company"], "cat": r["work_format"] or "формат не вказано"}
-           for r in rows if r["source"] == "djinni" and r["window"] == 30 and r["views"] is not None and r["applications"] is not None]
+    pts = [
+        {
+            "x": r["views"],
+            "y": r["applications"],
+            "t": r["title"][:48],
+            "c": r["company"],
+            "cat": r["work_format"] or "формат не вказано",
+        }
+        for r in rows
+        if r["source"] == "djinni" and r["window"] == 30 and r["views"] is not None and r["applications"] is not None
+    ]
     return render_template("competition.html", c=comp, pts_json=json.dumps(pts, ensure_ascii=False), n_pts=len(pts))
 
 
@@ -212,8 +277,11 @@ def quality():
 def vacancies():
     _c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
-    found = [r for r in rows if (not source or r["source"] == source)
-             and (not q or q in r["title"].lower() or q in r["company"].lower())]
+    found = [
+        r
+        for r in rows
+        if (not source or r["source"] == source) and (not q or q in r["title"].lower() or q in r["company"].lower())
+    ]
     return render_template("vacancies.html", rows=found[:300], total=len(found), q=q, source=source)
 
 
@@ -253,6 +321,7 @@ def _streamed(make, conn):
             yield from it
         finally:
             conn.close()
+
     return chunks()
 
 
@@ -265,9 +334,14 @@ def _csv(name, cols, rows):
 
 
 def _meta(c, f):
-    return {"generated": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"), "period": period_label(f),
-            "scope": "QA-подібні" if f["qa_only"] else "усі оголошення", "sources": ", ".join(f["sources"]) or "усі",
-            "dict": c["dict"][0] if c["dict"] else "—", "dedup": c["match"][1] if c["match"] else "—"}
+    return {
+        "generated": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "period": period_label(f),
+        "scope": "QA-подібні" if f["qa_only"] else "усі оголошення",
+        "sources": ", ".join(f["sources"]) or "усі",
+        "dict": c["dict"][0] if c["dict"] else "—",
+        "dedup": c["match"][1] if c["match"] else "—",
+    }
 
 
 @app.route("/export")
@@ -277,11 +351,20 @@ def export_page():
     if request.args.get("from") or request.args.get("to"):
         c, conn = corpus(), connect()
         try:
-            counts = {n: export.count(conn, n, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f)) for n in export.DATASETS}
+            counts = {
+                n: export.count(conn, n, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f))
+                for n in export.DATASETS
+            }
         finally:
             conn.close()
-    return render_template("export.html", datasets=export.DATASETS, tables=list(export.TABLES), counts=counts, sources=export.SOURCES,
-                           chosen=f["sources"])
+    return render_template(
+        "export.html",
+        datasets=export.DATASETS,
+        tables=list(export.TABLES),
+        counts=counts,
+        sources=export.SOURCES,
+        chosen=f["sources"],
+    )
 
 
 @app.route("/export/<name>.csv")
@@ -291,15 +374,20 @@ def export_csv(name):
     f, c, conn = filters(), corpus(), connect()
 
     def rows():
-        cols, data_rows = export.dataset(conn, name, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), stream=True)
+        cols, data_rows = export.dataset(
+            conn, name, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), stream=True
+        )
         return export.csv_chunks(cols, data_rows)
+
     return _file(_streamed(rows, conn), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
 
 @app.route("/export/all.zip")
 def export_zip():
     f, c, conn = filters(), corpus(), connect()
-    zipped = _streamed(lambda: export.bundle(conn, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), _meta(c, f)), conn)
+    zipped = _streamed(
+        lambda: export.bundle(conn, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), _meta(c, f)), conn
+    )
     return _file(zipped, "application/zip", f"qa_skills_{_label()}.zip")
 
 
@@ -316,8 +404,14 @@ def report_page():
     c, f = corpus(), filters()
     rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
-    return render_template("report.html", n=len(rows), groups=len(stats.group_info(rows)), sources=export.SOURCES, chosen=f["sources"],
-                           period=period_label(f))
+    return render_template(
+        "report.html",
+        n=len(rows),
+        groups=len(stats.group_info(rows)),
+        sources=export.SOURCES,
+        chosen=f["sources"],
+        period=period_label(f),
+    )
 
 
 @app.route("/report.pdf")

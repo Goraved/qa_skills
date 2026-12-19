@@ -9,8 +9,7 @@ from collector.lists import _count, fetch_dou_list, parse_djinni_list, parse_dou
 from collector.run import DbSink, collect
 from tests.collector.helpers import FakeFetcher, djinni_card, dou_li, headers, make_feed
 
-SOURCES = [Source("dou", "jobs.dou.ua", 3, "limited", "test"),
-           Source("djinni", "djinni.co", 3, "limited", "test")]
+SOURCES = [Source("dou", "jobs.dou.ua", 3, "limited", "test"), Source("djinni", "djinni.co", 3, "limited", "test")]
 LIMITS = {"dou": 3, "djinni": 3}
 LIST_URL = "https://jobs.dou.ua/vacancies/?category=QA"
 XHR_URL = "https://jobs.dou.ua/vacancies/xhr-load/?category=QA"
@@ -39,12 +38,22 @@ def count(conn, table):
 def test_djinni_card_metrics_and_fields():
     (item,) = parse_djinni_list(djinni_card(11))
     o = item.observation
-    assert (item.external_id, item.url, item.title) == ("11", "https://djinni.co/jobs/11-qa-engineer/", "QA Engineer 11")
+    assert (item.external_id, item.url, item.title) == (
+        "11",
+        "https://djinni.co/jobs/11-qa-engineer/",
+        "QA Engineer 11",
+    )
     assert (o["views"], o["applications"], o["applications_window_days"], o["salary_level"]) == (279, 76, None, 2)
     assert o["source_updated_raw"] == "12:32 19.12.2026" and o["source_updated_label"] == "оновлено 8 год. тому"
-    assert o["payload"] == {"work_format": "Тільки віддалено", "location": "Україна", "experience": "3 роки досвіду",
-                            "english": "Англійська - B2", "domain": "Fintech", "company": "Acme",
-                            "company_tags": ["Продуктова компанія"]}
+    assert o["payload"] == {
+        "work_format": "Тільки віддалено",
+        "location": "Україна",
+        "experience": "3 роки досвіду",
+        "english": "Англійська - B2",
+        "domain": "Fintech",
+        "company": "Acme",
+        "company_tags": ["Продуктова компанія"],
+    }
     assert "Full text for 11" in item.description and item.from_list
 
 
@@ -64,8 +73,17 @@ def test_djinni_card_without_title_is_a_parser_error():
 
 def test_dou_list_item_fields():
     (item,) = parse_dou_list(dou_li(7, city="Львів", salary=None))
-    assert (item.external_id, item.company_slug, item.url) == ("7", "acme", "https://jobs.dou.ua/companies/acme/vacancies/7/")
-    assert item.observation["payload"] == {"company": "Acme", "city": "Львів", "salary_raw": None, "date_label": "17 грудня"}
+    assert (item.external_id, item.company_slug, item.url) == (
+        "7",
+        "acme",
+        "https://jobs.dou.ua/companies/acme/vacancies/7/",
+    )
+    assert item.observation["payload"] == {
+        "company": "Acme",
+        "city": "Львів",
+        "salary_raw": None,
+        "date_label": "17 грудня",
+    }
 
 
 def test_fetch_dou_list_walks_batches_with_loaded_count():
@@ -101,8 +119,9 @@ def test_list_item_keeps_text_of_known_listing_and_adds_observation(conn):
     assert conn.execute("select count(*) from raw_items where external_id = '1'").fetchone()[0] == 1
     assert feed_hash == conn.execute("select content_hash from raw_items where external_id = '1'").fetchone()[0]
     # all three have an observation with the list's city/salary; 3 was unknown and is inserted from the list
-    rows = conn.execute("select external_id, payload->>'city', payload->>'salary_raw' from vacancy_metric_observations "
-                        "order by 1").fetchall()
+    rows = conn.execute(
+        "select external_id, payload->>'city', payload->>'salary_raw' from vacancy_metric_observations order by 1"
+    ).fetchall()
     assert rows == [("1", "Київ", "$1000–2000"), ("2", "Київ", "$1000–2000"), ("3", "Київ", "$1000–2000")]
 
 
@@ -123,7 +142,9 @@ def test_failing_list_is_a_gap_not_a_failed_run(conn):
     ok, _ = run_once(conn, f, [feed, lst])
     assert ok
     assert conn.execute("select coverage_status, error from query_runs where query_id = 'dou:list'").fetchone() == (
-        "failed", "HTTP 403")
+        "failed",
+        "HTTP 403",
+    )
 
 
 def test_count_mismatch_is_recorded_as_partial(conn):
@@ -131,15 +152,19 @@ def test_count_mismatch_is_recorded_as_partial(conn):
     f = FakeFetcher({LIST_URL: page(1, 2, total=9), XHR_URL: [batch(last=True)]})
     run_once(conn, f, [lst])
     assert conn.execute("select coverage_status, response_count, error from query_runs").fetchone() == (
-        "partial", 2, "expected 9 vacancies, collected 2")
+        "partial",
+        2,
+        "expected 9 vacancies, collected 2",
+    )
 
 
 def test_djinni_list_pages_chain_only_while_page_is_full(conn):
     p1 = Query("djinni_list:qa:p1", "djinni", "https://dj/p1", kind="djinni_list", limit=2)
     p2 = Query("djinni_list:qa:p2", "djinni", "https://dj/p2", "djinni_list:qa:p1", "djinni_list", 2)
     p3 = Query("djinni_list:qa:p3", "djinni", "https://dj/p3", "djinni_list:qa:p2", "djinni_list", 2)
-    f = FakeFetcher({p1.url: (200, djinni_card(1) + djinni_card(2)), p2.url: (200, djinni_card(3)),
-                     p3.url: (200, djinni_card(4))})
+    f = FakeFetcher(
+        {p1.url: (200, djinni_card(1) + djinni_card(2)), p2.url: (200, djinni_card(3)), p3.url: (200, djinni_card(4))}
+    )
     run_once(conn, f, [p1, p2, p3])
     assert f.calls == [p1.url, p2.url]  # page 2 was not full, so page 3 never ran
     assert count(conn, "listings") == 3

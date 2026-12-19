@@ -1,4 +1,5 @@
 """One-off: redact emails/phones in rows stored before redaction existed. `python -m collector.scrub`."""
+
 import json
 import os
 import sys
@@ -20,17 +21,24 @@ def scrub(conn) -> Counter:
                 new = json.dumps(clean, ensure_ascii=False, sort_keys=True) if n else payload
             except ValueError:
                 new, n = redact.redact_text(payload)
-            cur.execute("update raw_items set payload = %s, redaction_version = %s, redaction_count = %s where id = %s",
-                        (new, redact.VERSION, n, row_id))
+            cur.execute(
+                "update raw_items set payload = %s, redaction_version = %s, redaction_count = %s where id = %s",
+                (new, redact.VERSION, n, row_id),
+            )
             stats["raw_items_redacted" if n else "raw_items_clean"] += 1
         cur.execute("select id, payload from listing_details where redaction_version is null and payload is not null")
         for row_id, payload in cur.fetchall():
             clean, n = redact.redact_obj(payload)
-            cur.execute("update listing_details set payload = %s, redaction_version = %s, redaction_count = %s "
-                        "where id = %s", (Jsonb(clean), redact.VERSION, n, row_id))
+            cur.execute(
+                "update listing_details set payload = %s, redaction_version = %s, redaction_count = %s where id = %s",
+                (Jsonb(clean), redact.VERSION, n, row_id),
+            )
             stats["details_redacted" if n else "details_clean"] += 1
-        cur.execute("update listing_details set redaction_version = %s, redaction_count = 0 "
-                    "where redaction_version is null and payload is null", (redact.VERSION,))
+        cur.execute(
+            "update listing_details set redaction_version = %s, redaction_count = 0 "
+            "where redaction_version is null and payload is null",
+            (redact.VERSION,),
+        )
     conn.commit()
     return stats
 

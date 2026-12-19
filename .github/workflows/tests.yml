@@ -30,6 +30,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15"
-      - run: pip install -r requirements.txt pytest ruff
-      - run: ruff check . --line-length 120
+      - run: pip install -r requirements.txt pytest ruff djlint==1.36.4
+      # the same checks as the local pre-commit hooks (the branch guards are local only)
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: djlint --profile=jinja --lint corpus_ui/templates
       - run: python -m pytest tests -q

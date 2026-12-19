@@ -165,3 +165,8 @@ details.fallback summary{cursor:pointer;color:var(--mut);font-size:.875rem;min-h
   .kpi{border-bottom:1px solid var(--line)}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+/* spacing and type utilities used by templates instead of inline styles */
+.mt4{margin-top:var(--s4)}.mt5{margin-top:var(--s5)}.mb3{margin:0 0 var(--s3)}.mb5{margin-bottom:var(--s5)}.m0{margin:0}
+.fs-lg{font-size:1.25rem}.fw4{font-weight:400}.self-end{align-self:flex-end}
+.form-row{display:flex;gap:var(--s3);align-items:flex-end;flex-wrap:wrap}

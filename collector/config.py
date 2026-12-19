@@ -3,6 +3,7 @@
 A slice is expanded into its children only when it came back saturated (response count hit the
 feed limit), so adding slices costs requests only where the feed is actually truncated.
 """
+
 from dataclasses import dataclass
 
 
@@ -13,7 +14,9 @@ class Source:
     expected_limit: int
     permission_status: str  # what the source confirmed: confirmed | limited | unknown | prohibited
     notes: str
-    owner_decision: str = "accepted_risk"  # who accepted the risk; collection runs only for accepted_risk/approved_by_source
+    owner_decision: str = (
+        "accepted_risk"  # who accepted the risk; collection runs only for accepted_risk/approved_by_source
+    )
 
 
 @dataclass(frozen=True)
@@ -22,7 +25,7 @@ class Query:
     source: str
     url: str
     parent: str | None = None
-    kind: str = "feed"       # feed | dou_list | djinni_list
+    kind: str = "feed"  # feed | dou_list | djinni_list
     limit: int | None = None  # overrides the source's page size; None = source default
 
     @property
@@ -35,13 +38,28 @@ class Query:
 
 
 SOURCES = [
-    Source("dou", "jobs.dou.ua", 25, "limited",
-           "Owner decision 2026-12-19: personal non-commercial research, RSS only, no consent requested from DOU."),
-    Source("djinni", "djinni.co", 75, "unknown",
-           "Owner decision 2026-12-19: personal non-commercial research, RSS only; terms not fully reviewed."),
-    Source("robota", "api.rabota.ua", 20, "unknown",
-           "Owner decision 2026-12-19: personal non-commercial research, public JSON search API; terms unreadable "
-           "(Cloudflare), not reviewed."),
+    Source(
+        "dou",
+        "jobs.dou.ua",
+        25,
+        "limited",
+        "Owner decision 2026-12-19: personal non-commercial research, RSS only, no consent requested from DOU.",
+    ),
+    Source(
+        "djinni",
+        "djinni.co",
+        75,
+        "unknown",
+        "Owner decision 2026-12-19: personal non-commercial research, RSS only; terms not fully reviewed.",
+    ),
+    Source(
+        "robota",
+        "api.rabota.ua",
+        20,
+        "unknown",
+        "Owner decision 2026-12-19: personal non-commercial research, public JSON search API; terms unreadable "
+        "(Cloudflare), not reviewed.",
+    ),
 ]
 
 _DOU = "https://jobs.dou.ua/vacancies/feeds/?category=QA"
@@ -76,8 +94,7 @@ _DJL = "https://djinni.co/jobs/?primary_keyword="
 # >= 10 cards counts as "full" and the next page is requested; the repeat only costs a request.
 _DJL_PAGES = 5
 _DJL_FULL_PAGE = 10
-_DJL_SLICES = {"qa": "QA", "qa-automation": "QA%20Automation",
-               **{f"qa+exp={e}": f"QA&exp_level={e}" for e in _DJ_EXP}}
+_DJL_SLICES = {"qa": "QA", "qa-automation": "QA%20Automation", **{f"qa+exp={e}": f"QA&exp_level={e}" for e in _DJ_EXP}}
 
 
 def _djinni_list_chains() -> list[Query]:
@@ -86,8 +103,16 @@ def _djinni_list_chains() -> list[Query]:
     for name, params in _DJL_SLICES.items():
         for page in range(1, _DJL_PAGES + 1):
             parent = f"djinni_list:{name}:p{page - 1}" if page > 1 else None
-            qs.append(Query(f"djinni_list:{name}:p{page}", "djinni", f"{_DJL}{params}&page={page}", parent,
-                            "djinni_list", _DJL_FULL_PAGE))
+            qs.append(
+                Query(
+                    f"djinni_list:{name}:p{page}",
+                    "djinni",
+                    f"{_DJL}{params}&page={page}",
+                    parent,
+                    "djinni_list",
+                    _DJL_FULL_PAGE,
+                )
+            )
     return qs
 
 
@@ -106,7 +131,9 @@ def _queries() -> list[Query]:
     for exp in _DJ_EXP:
         qs.append(Query(f"djinni:qa+exp={exp}", "djinni", f"{_DJ}QA&exp_level={exp}", "djinni:qa"))
     qs += _robota_chains()
-    qs.append(Query("dou:list", "dou", "https://jobs.dou.ua/vacancies/?category=QA", kind="dou_list", limit=NEVER_SATURATED))
+    qs.append(
+        Query("dou:list", "dou", "https://jobs.dou.ua/vacancies/?category=QA", kind="dou_list", limit=NEVER_SATURATED)
+    )
     qs += _djinni_list_chains()
     return qs
 

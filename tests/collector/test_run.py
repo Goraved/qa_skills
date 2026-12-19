@@ -3,8 +3,7 @@ from collector.config import Query, Source
 from collector.run import DbSink, collect
 from tests.collector.helpers import FakeFetcher, RateLimited, make_feed
 
-SOURCES = [Source("dou", "jobs.dou.ua", 3, "limited", "test"),
-           Source("djinni", "djinni.co", 3, "limited", "test")]
+SOURCES = [Source("dou", "jobs.dou.ua", 3, "limited", "test"), Source("djinni", "djinni.co", 3, "limited", "test")]
 LIMITS = {"dou": 3, "djinni": 3}
 ROOT = Query("dou:all", "dou", "https://dou/root")
 CHILD = Query("dou:child", "dou", "https://dou/child", "dou:all")

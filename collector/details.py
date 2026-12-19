@@ -3,6 +3,7 @@
 One fetch per listing per content version, newest first, at most `limit` per run so the backlog drains
 over several runs instead of stretching one. The shared Fetcher keeps the >=3 s per-host spacing.
 """
+
 import json
 import re
 from collections import Counter
@@ -50,7 +51,9 @@ def pending(conn, source: str, limit: int):
             "select l.external_id, l.url, l.current_hash from listings l "
             "where l.source = %s and not exists (select 1 from listing_details d where d.source = l.source "
             "and d.external_id = l.external_id and d.for_content_hash = l.current_hash) "
-            "order by l.first_seen_at desc, l.external_id limit %s", (source, limit))
+            "order by l.first_seen_at desc, l.external_id limit %s",
+            (source, limit),
+        )
         return cur.fetchall()
 
 
@@ -71,7 +74,16 @@ def enrich(conn, fetcher, run_id: int, source: str = "djinni", limit: int = 60) 
             cur.execute(
                 "insert into listing_details(source, external_id, run_id, for_content_hash, http_status, payload, "
                 "redaction_version, redaction_count) values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
-                (source, external_id, run_id, content_hash, status, Jsonb(payload) if payload else None,
-                 redact.VERSION, redacted))
+                (
+                    source,
+                    external_id,
+                    run_id,
+                    content_hash,
+                    status,
+                    Jsonb(payload) if payload else None,
+                    redact.VERSION,
+                    redacted,
+                ),
+            )
         stats["with_payload" if payload else "no_payload"] += 1
     return stats

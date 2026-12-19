@@ -13,6 +13,9 @@
 - Запушити гілку `legacy`: `git push origin legacy`.
 - Vercel: змінні `DATABASE_URL` (Sensitive) і `UI_PASSWORD`; гілка master; секрет `DATABASE_URL` у GitHub для collect/health.
 
+### Done
+- Хуки pre-commit на кожен коміт (гілки, AST, ruff, djLint, тести на справжньому Postgres); CI перевіряє те саме.
+
 ### Not done / next
 - Не розгорталось на самому Vercel (немає доступу до акаунта); перший деплой покаже cold start і розмір пакета.
 - Стрімінг зроблено (див. S4 у плані); PDF будується в пам'яті, але його розмір не росте з даними.

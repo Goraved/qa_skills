@@ -1,4 +1,5 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
+
 from collections import Counter, defaultdict
 from datetime import UTC
 from itertools import combinations
@@ -16,8 +17,11 @@ def _utc(dt):
 def filter_period(rows, start=None, end=None):
     """Listings ACTIVE in [start, end): first seen before `end` and last seen at or after `start`. The one rule
     shared by every page, the CSV export and the PDF report. Views and applications stay the latest values."""
-    return [r for r in rows if (end is None or _utc(r["first_seen"]) < _utc(end))
-            and (start is None or _utc(r["last_seen"]) >= _utc(start))]
+    return [
+        r
+        for r in rows
+        if (end is None or _utc(r["first_seen"]) < _utc(end)) and (start is None or _utc(r["last_seen"]) >= _utc(start))
+    ]
 
 
 def in_scope(rows, qa_only=True):
@@ -43,10 +47,17 @@ def overview(rows):
         if not mine:
             continue
         shared = sum(1 for r in mine if len({x["source"] for x in groups[r["group"]]}) > 1)
-        per_source.append({"source": s, "listings": len(mine), "groups": len({r["group"] for r in mine}),
-                           "with_skills": sum(1 for r in mine if r["skills"]),
-                           "unanalysed": sum(1 for r in mine if not r["analysed"]), "shared": shared,
-                           "shared_pct": pct(shared, len(mine))})
+        per_source.append(
+            {
+                "source": s,
+                "listings": len(mine),
+                "groups": len({r["group"] for r in mine}),
+                "with_skills": sum(1 for r in mine if r["skills"]),
+                "unanalysed": sum(1 for r in mine if not r["analysed"]),
+                "shared": shared,
+                "shared_pct": pct(shared, len(mine)),
+            }
+        )
     cross = sum(1 for g in groups.values() if len({x["source"] for x in g}) > 1)
     return {"listings": len(rows), "groups": len(groups), "cross_groups": cross, "per_source": per_source}
 
@@ -65,8 +76,11 @@ def skill_table(rows, category=None):
         for name, cat in present.items():
             per_group[name] += 1
             names[name] = cat
-    out = [{"skill": n, "category": names[n], "groups": c, "pct": pct(c, total), "by_source": dict(per_source[n])}
-           for n, c in per_group.most_common() if category in (None, "", names[n])]
+    out = [
+        {"skill": n, "category": names[n], "groups": c, "pct": pct(c, total), "by_source": dict(per_source[n])}
+        for n, c in per_group.most_common()
+        if category in (None, "", names[n])
+    ]
     return {"total": total, "rows": out, "categories": sorted(set(names.values()))}
 
 
@@ -102,29 +116,63 @@ def market(rows):
 
     def djc(field):
         return Counter(r[field] for r in dj if r[field])
+
     salary = []
     for lvl in list(LEVEL_NAMES) + [None]:
-        mids = [sum(r["salary"]) / 2 for g in groups.values() for r in g[:1]
-                if r["salary"] and ((lvl is None and not r["levels"]) or (lvl in r["levels"]))]
+        mids = [
+            sum(r["salary"]) / 2
+            for g in groups.values()
+            for r in g[:1]
+            if r["salary"] and ((lvl is None and not r["levels"]) or (lvl in r["levels"]))
+        ]
         if mids:
-            salary.append({"level": LEVEL_NAMES.get(lvl, "не вказано в назві"), "n": len(mids),
-                           "median": round(median(mids)), "low": round(min(mids)), "high": round(max(mids))})
-    salary_cover = {s: (sum(1 for r in rows if r["source"] == s and r["salary"]),
-                        sum(1 for r in rows if r["source"] == s)) for s in SOURCES}
+            salary.append(
+                {
+                    "level": LEVEL_NAMES.get(lvl, "не вказано в назві"),
+                    "n": len(mids),
+                    "median": round(median(mids)),
+                    "low": round(min(mids)),
+                    "high": round(max(mids)),
+                }
+            )
+    salary_cover = {
+        s: (sum(1 for r in rows if r["source"] == s and r["salary"]), sum(1 for r in rows if r["source"] == s))
+        for s in SOURCES
+    }
     popular = sorted((r for r in dj if r["views"]), key=lambda r: -r["views"])[:10]
     days = Counter((r["source"], r["first_seen"].date().isoformat()) for r in rows if r["first_seen"])
-    return {"total": total, "levels": table(level, total), "roles": table(role, total), "companies": table(companies, total, 15),
-            "work_format": table(djc("work_format"), len(dj)), "domain": table(djc("domain"), len(dj), 15),
-            "experience": table(djc("experience"), len(dj)), "english": table(djc("english"), len(dj)),
-            "djinni_listings": len(dj), "salary": salary, "salary_cover": salary_cover, "popular": popular,
-            "first_seen": sorted(days.items(), key=lambda kv: kv[0][1])}
+    return {
+        "total": total,
+        "levels": table(level, total),
+        "roles": table(role, total),
+        "companies": table(companies, total, 15),
+        "work_format": table(djc("work_format"), len(dj)),
+        "domain": table(djc("domain"), len(dj), 15),
+        "experience": table(djc("experience"), len(dj)),
+        "english": table(djc("english"), len(dj)),
+        "djinni_listings": len(dj),
+        "salary": salary,
+        "salary_cover": salary_cover,
+        "popular": popular,
+        "first_seen": sorted(days.items(), key=lambda kv: kv[0][1]),
+    }
 
 
 # ---------------------------------------------------------------- deeper analytics (group level unless noted)
 AI_CATS = ("ai_usage", "ai_testing")
 FRAMEWORKS = ("Playwright", "Selenium", "Cypress", "Appium", "WebdriverIO", "Robot Framework", "Katalon")
 LANGUAGES = ("Python", "Java", "JavaScript", "TypeScript", "C#", "Kotlin")
-_PAIR_SKIP = {"process", "testing_type", "methodology", "ai_mention", "os", "protocol", "vcs", "embedded", "domain_knowledge"}
+_PAIR_SKIP = {
+    "process",
+    "testing_type",
+    "methodology",
+    "ai_mention",
+    "os",
+    "protocol",
+    "vcs",
+    "embedded",
+    "domain_knowledge",
+}
 
 
 def group_info(rows):
@@ -135,8 +183,13 @@ def group_info(rows):
         for r in g:
             for name, (cat, _sec, _ev) in r["skills"].items():
                 skills.setdefault(name, (cat, set()))[1].update(r["sections"].get(name, ()))
-        out[gid] = {"rows": g, "skills": skills, "levels": {LEVEL_NAMES[x] for r in g for x in r["levels"]},
-                    "company": g[0]["company"], "sources": {r["source"] for r in g}}
+        out[gid] = {
+            "rows": g,
+            "skills": skills,
+            "levels": {LEVEL_NAMES[x] for r in g for x in r["levels"]},
+            "company": g[0]["company"],
+            "sources": {r["source"] for r in g},
+        }
     return out
 
 
@@ -161,8 +214,12 @@ def skills_by_level(rows, top=30):
             cells.append({"n": k, "pct": pct(k, totals[lv])})
         cat = next(g["skills"][name][0] for g in info.values() if name in g["skills"])
         out.append({"skill": name, "category": cat, "pct": pct(n, len(info)), "cells": cells})
-    return {"levels": [(lv, totals[lv]) for lv in levels], "rows": out, "total": len(info),
-            "unlabelled": sum(1 for g in info.values() if not g["levels"])}
+    return {
+        "levels": [(lv, totals[lv]) for lv in levels],
+        "rows": out,
+        "total": len(info),
+        "unlabelled": sum(1 for g in info.values() if not g["levels"]),
+    }
 
 
 def stacks(rows):
@@ -171,18 +228,37 @@ def stacks(rows):
 
     def n_with(pred):
         return sum(1 for g in auto if pred(g["skills"]))
-    matrix = [{"framework": f, "total": n_with(lambda s, f=f: f in s),
-               "cells": [n_with(lambda s, f=f, lang=lang: f in s and lang in s) for lang in LANGUAGES]} for f in FRAMEWORKS]
+
+    matrix = [
+        {
+            "framework": f,
+            "total": n_with(lambda s, f=f: f in s),
+            "cells": [n_with(lambda s, f=f, lang=lang: f in s and lang in s) for lang in LANGUAGES],
+        }
+        for f in FRAMEWORKS
+    ]
     matrix = [m for m in matrix if m["total"]]
     pairs = Counter()
     for g in info.values():
         names = sorted(n for n, (cat, _s) in g["skills"].items() if cat not in _PAIR_SKIP)
         pairs.update(combinations(names, 2))
-    ci = Counter(n for g in auto for n in g["skills"] if g["skills"][n][0] in ("ci_cd", "infra", "cloud", "vcs", "api_tool", "database"))
-    return {"automation_groups": len(auto), "total": len(info), "languages": LANGUAGES, "matrix": matrix,
-            "support": table(ci, len(auto), 14), "pairs": [{"pair": f"{a} + {b}", "n": n, "pct": pct(n, len(info))}
-                                                          for (a, b), n in pairs.most_common(20)],
-            "pairs_items": [{"name": f"{a} + {b}", "n": n, "pct": pct(n, len(info))} for (a, b), n in pairs.most_common(12)]}
+    ci = Counter(
+        n
+        for g in auto
+        for n in g["skills"]
+        if g["skills"][n][0] in ("ci_cd", "infra", "cloud", "vcs", "api_tool", "database")
+    )
+    return {
+        "automation_groups": len(auto),
+        "total": len(info),
+        "languages": LANGUAGES,
+        "matrix": matrix,
+        "support": table(ci, len(auto), 14),
+        "pairs": [{"pair": f"{a} + {b}", "n": n, "pct": pct(n, len(info))} for (a, b), n in pairs.most_common(20)],
+        "pairs_items": [
+            {"name": f"{a} + {b}", "n": n, "pct": pct(n, len(info))} for (a, b), n in pairs.most_common(12)
+        ],
+    }
 
 
 def ai(rows):
@@ -190,28 +266,67 @@ def ai(rows):
 
     def uses(g):
         return any(cat in AI_CATS for cat, _s in g["skills"].values())
+
     total = len(info)
-    levels = [{"level": lv, "n": (n := sum(1 for g in info.values() if lv in g["levels"])),
-               "k": (k := sum(1 for g in info.values() if lv in g["levels"] and uses(g))), "pct": pct(k, n)} for lv in LEVEL_NAMES.values()]
+    levels = [
+        {
+            "level": lv,
+            "n": (n := sum(1 for g in info.values() if lv in g["levels"])),
+            "k": (k := sum(1 for g in info.values() if lv in g["levels"] and uses(g))),
+            "pct": pct(k, n),
+        }
+        for lv in LEVEL_NAMES.values()
+    ]
     listing_uses = lambda r: any(cat in AI_CATS for cat, _s, _e in r["skills"].values())
-    by_source = [{"source": s, "n": len(mine := [r for r in rows if r["source"] == s]),
-                  "pct": pct(sum(1 for r in mine if listing_uses(r)), len(mine))} for s in SOURCES if any(r["source"] == s for r in rows)]
+    by_source = [
+        {
+            "source": s,
+            "n": len(mine := [r for r in rows if r["source"] == s]),
+            "pct": pct(sum(1 for r in mine if listing_uses(r)), len(mine)),
+        }
+        for s in SOURCES
+        if any(r["source"] == s for r in rows)
+    ]
     domains = defaultdict(list)
     for r in rows:
         if r["source"] == "djinni" and r["domain"]:
             domains[r["domain"]].append(r)
-    by_domain = sorted(({"domain": d, "n": len(v), "pct": pct(sum(1 for r in v if listing_uses(r)), len(v))}
-                        for d, v in domains.items() if len(v) >= 5), key=lambda x: -x["pct"])
-    tools = Counter(n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in AI_CATS + ("ml", "ai_mention"))
+    by_domain = sorted(
+        (
+            {"domain": d, "n": len(v), "pct": pct(sum(1 for r in v if listing_uses(r)), len(v))}
+            for d, v in domains.items()
+            if len(v) >= 5
+        ),
+        key=lambda x: -x["pct"],
+    )
+    tools = Counter(
+        n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in AI_CATS + ("ml", "ai_mention")
+    )
     examples = []
     for r in rows:
         for name, (cat, section, evidence) in r["skills"].items():
             if cat in AI_CATS and section == "requirements":
-                examples.append({"title": r["title"], "company": r["company"], "skill": name, "evidence": evidence,
-                                 "source": r["source"], "id": r["id"]})
-    return {"total": total, "uses": sum(1 for g in info.values() if uses(g)), "uses_pct": pct(sum(1 for g in info.values() if uses(g)), total),
-            "mention_pct": pct(sum(1 for g in info.values() if "AI mention" in g["skills"]), total), "levels": levels,
-            "by_source": by_source, "by_domain": by_domain, "tools": table(tools, total, 14), "examples": examples[:10]}
+                examples.append(
+                    {
+                        "title": r["title"],
+                        "company": r["company"],
+                        "skill": name,
+                        "evidence": evidence,
+                        "source": r["source"],
+                        "id": r["id"],
+                    }
+                )
+    return {
+        "total": total,
+        "uses": sum(1 for g in info.values() if uses(g)),
+        "uses_pct": pct(sum(1 for g in info.values() if uses(g)), total),
+        "mention_pct": pct(sum(1 for g in info.values() if "AI mention" in g["skills"]), total),
+        "levels": levels,
+        "by_source": by_source,
+        "by_domain": by_domain,
+        "tools": table(tools, total, 14),
+        "examples": examples[:10],
+    }
 
 
 def companies(rows, limit=25):
@@ -225,11 +340,18 @@ def companies(rows, limit=25):
         skills = Counter(n for g in gs for n in g["skills"])
         listing = [r for g in gs for r in g["rows"]]
         views = [r["views"] for r in listing if r["views"] is not None]
-        out.append({"company": name, "groups": len(gs), "listings": len(listing),
-                    "sources": sorted({s for g in gs for s in g["sources"]}),
-                    "domain": next((r["domain"] for r in listing if r["domain"]), None),
-                    "top": [n for n, _c in skills.most_common(6)], "views": round(median(views)) if views else None,
-                    "levels": sorted({lv for g in gs for lv in g["levels"]})})
+        out.append(
+            {
+                "company": name,
+                "groups": len(gs),
+                "listings": len(listing),
+                "sources": sorted({s for g in gs for s in g["sources"]}),
+                "domain": next((r["domain"] for r in listing if r["domain"]), None),
+                "top": [n for n, _c in skills.most_common(6)],
+                "views": round(median(views)) if views else None,
+                "levels": sorted({lv for g in gs for lv in g["levels"]}),
+            }
+        )
     return sorted(out, key=lambda c: (-c["groups"], c["company"]))[:limit]
 
 
@@ -238,8 +360,15 @@ def co_skills(rows, skill, limit=12):
     with_skill = [g for g in info.values() if skill in g["skills"]]
     c = Counter(n for g in with_skill for n in g["skills"] if n != skill)
     base = Counter(n for g in info.values() for n in g["skills"])
-    return [{"skill": n, "n": k, "pct": pct(k, len(with_skill)), "lift": round((k / len(with_skill)) / (base[n] / len(info)), 1)}
-            for n, k in c.most_common(limit)], len(with_skill)
+    return [
+        {
+            "skill": n,
+            "n": k,
+            "pct": pct(k, len(with_skill)),
+            "lift": round((k / len(with_skill)) / (base[n] / len(info)), 1),
+        }
+        for n, k in c.most_common(limit)
+    ], len(with_skill)
 
 
 def competition(rows):
@@ -248,8 +377,13 @@ def competition(rows):
     def summary(rs):
         if not rs:
             return None
-        return {"n": len(rs), "views": round(median(r["views"] for r in rs)), "applications": round(median(r["applications"] for r in rs)),
-                "per100": round(median(100 * r["applications"] / r["views"] for r in rs if r["views"]), 1)}
+        return {
+            "n": len(rs),
+            "views": round(median(r["views"] for r in rs)),
+            "applications": round(median(r["applications"] for r in rs)),
+            "per100": round(median(100 * r["applications"] / r["views"] for r in rs if r["views"]), 1),
+        }
+
     window = [r for r in dj if r["window"] == 30]
     alltime = [r for r in dj if not r["window"]]
 
@@ -258,16 +392,29 @@ def competition(rows):
         for r in window:
             for k in key(r):
                 groups[k].append(r)
-        return sorted(({"name": k, **summary(v)} for k, v in groups.items() if len(v) >= 4), key=lambda x: -x["applications"])
+        return sorted(
+            ({"name": k, **summary(v)} for k, v in groups.items() if len(v) >= 4), key=lambda x: -x["applications"]
+        )
+
     per_view = [r for r in window if r["views"] >= 100]
-    pick = lambda r: {"title": r["title"], "company": r["company"], "views": r["views"], "applications": r["applications"],
-                      "id": r["id"], "per100": round(100 * r["applications"] / r["views"], 1)}
-    return {"all": summary(dj), "window": summary(window), "alltime": summary(alltime),
-            "by_level": split(lambda r: [LEVEL_NAMES[x] for x in r["levels"]] or ["не вказано в назві"]),
-            "by_format": split(lambda r: [r["work_format"] or "не вказано"]),
-            "by_domain": split(lambda r: [r["domain"]] if r["domain"] else []),
-            "top": [pick(r) for r in sorted(window, key=lambda r: -r["applications"])[:8]],
-            "quiet": [pick(r) for r in sorted(per_view, key=lambda r: r["applications"] / r["views"])[:8]]}
+    pick = lambda r: {
+        "title": r["title"],
+        "company": r["company"],
+        "views": r["views"],
+        "applications": r["applications"],
+        "id": r["id"],
+        "per100": round(100 * r["applications"] / r["views"], 1),
+    }
+    return {
+        "all": summary(dj),
+        "window": summary(window),
+        "alltime": summary(alltime),
+        "by_level": split(lambda r: [LEVEL_NAMES[x] for x in r["levels"]] or ["не вказано в назві"]),
+        "by_format": split(lambda r: [r["work_format"] or "не вказано"]),
+        "by_domain": split(lambda r: [r["domain"]] if r["domain"] else []),
+        "top": [pick(r) for r in sorted(window, key=lambda r: -r["applications"])[:8]],
+        "quiet": [pick(r) for r in sorted(per_view, key=lambda r: r["applications"] / r["views"])[:8]],
+    }
 
 
 def quality(rows, coverage=()):
@@ -277,11 +424,20 @@ def quality(rows, coverage=()):
         if not mine:
             continue
         n = len(mine)
-        per.append({"source": s, "n": n, "company": pct(sum(1 for r in mine if r["company"] != "?"), n),
-                    "salary": pct(sum(1 for r in mine if r["salary"]), n), "level": pct(sum(1 for r in mine if r["levels"]), n),
-                    "skills": pct(sum(1 for r in mine if r["skills"]), n), "avg_skills": round(sum(len(r["skills"]) for r in mine) / n, 1),
-                    "text": dict(Counter(r["text_source"] or "—" for r in mine)),
-                    "last_seen": max(r["last_seen"] for r in mine), "first_seen": min(r["first_seen"] for r in mine)})
+        per.append(
+            {
+                "source": s,
+                "n": n,
+                "company": pct(sum(1 for r in mine if r["company"] != "?"), n),
+                "salary": pct(sum(1 for r in mine if r["salary"]), n),
+                "level": pct(sum(1 for r in mine if r["levels"]), n),
+                "skills": pct(sum(1 for r in mine if r["skills"]), n),
+                "avg_skills": round(sum(len(r["skills"]) for r in mine) / n, 1),
+                "text": dict(Counter(r["text_source"] or "—" for r in mine)),
+                "last_seen": max(r["last_seen"] for r in mine),
+                "first_seen": min(r["first_seen"] for r in mine),
+            }
+        )
     cov = defaultdict(dict)
     for source, status, n in coverage:
         cov[source][status] = n
@@ -289,8 +445,8 @@ def quality(rows, coverage=()):
 
 
 # ---------------------------------------------------------------- findings for the dashboard
-MIN_GROUPS = 30     # a share over fewer groups is not worth a headline
-MIN_LEVEL_N = 8     # a level with fewer groups is not compared with another one
+MIN_GROUPS = 30  # a share over fewer groups is not worth a headline
+MIN_LEVEL_N = 8  # a level with fewer groups is not compared with another one
 
 
 def _skill_share(info, name):
@@ -305,82 +461,170 @@ def insights(rows):
     out = []
 
     def add(key, value, label, text, n, of, href, caveat=""):
-        out.append({"key": key, "value": value, "label": label, "text": text, "n": n, "of": of, "href": href, "caveat": caveat})
+        out.append(
+            {"key": key, "value": value, "label": label, "text": text, "n": n, "of": of, "href": href, "caveat": caveat}
+        )
+
     if total < MIN_GROUPS:
         return out
     auto, manual = _skill_share(info, "Test automation"), _skill_share(info, "Manual testing")
     both = sum(1 for g in info.values() if "Test automation" in g["skills"] and "Manual testing" in g["skills"])
-    neither = sum(1 for g in info.values() if "Test automation" not in g["skills"] and "Manual testing" not in g["skills"])
-    add("automation", f"{pct(auto, total)}%", "вакансій просять автоматизацію",
+    neither = sum(
+        1 for g in info.values() if "Test automation" not in g["skills"] and "Manual testing" not in g["skills"]
+    )
+    add(
+        "automation",
+        f"{pct(auto, total)}%",
+        "вакансій просять автоматизацію",
         f"Ручне тестування згадано в {pct(manual, total)}%, обидва підходи разом у {pct(both, total)}%, жодного з двох у {pct(neither, total)}%.",
-        auto, total, "/skills/Test automation", "Згадка в тексті, а не доведена вимога.")
+        auto,
+        total,
+        "/skills/Test automation",
+        "Згадка в тексті, а не доведена вимога.",
+    )
     auto_groups = [g for g in info.values() if "Test automation" in g["skills"]]
     if len(auto_groups) >= 20:
         fw = Counter(f for g in auto_groups for f in FRAMEWORKS if f in g["skills"]).most_common(3)
         if fw:
-            add("frameworks", f"{pct(fw[0][1], len(auto_groups))}%", f"груп з автоматизацією згадують {fw[0][0]}",
+            add(
+                "frameworks",
+                f"{pct(fw[0][1], len(auto_groups))}%",
+                f"груп з автоматизацією згадують {fw[0][0]}",
                 "Далі: " + ", ".join(f"{n} {pct(c, len(auto_groups))}%" for n, c in fw[1:]) + ".",
-                fw[0][1], len(auto_groups), "/stacks", "Фреймворк у тексті не означає, що ним користуються щодня.")
+                fw[0][1],
+                len(auto_groups),
+                "/stacks",
+                "Фреймворк у тексті не означає, що ним користуються щодня.",
+            )
         langs = Counter(lang for g in auto_groups for lang in LANGUAGES if lang in g["skills"]).most_common(3)
         if langs:
-            add("languages", f"{pct(langs[0][1], len(auto_groups))}%", f"груп з автоматизацією згадують {langs[0][0]}",
+            add(
+                "languages",
+                f"{pct(langs[0][1], len(auto_groups))}%",
+                f"груп з автоматизацією згадують {langs[0][0]}",
                 "Далі: " + ", ".join(f"{n} {pct(c, len(auto_groups))}%" for n, c in langs[1:]) + ".",
-                langs[0][1], len(auto_groups), "/stacks")
+                langs[0][1],
+                len(auto_groups),
+                "/stacks",
+            )
     a = ai(rows)
     by = {x["level"]: x for x in a["levels"]}
     sen, jun = by["Senior"], by["Junior"]
-    gap = (f"У senior-групах {sen['pct']}% проти {jun['pct']}% у junior (n={sen['n']} і {jun['n']})."
-           if sen["n"] >= MIN_LEVEL_N and jun["n"] >= MIN_LEVEL_N else "Порівняння за рівнем не показано: замало груп.")
+    gap = (
+        f"У senior-групах {sen['pct']}% проти {jun['pct']}% у junior (n={sen['n']} і {jun['n']})."
+        if sen["n"] >= MIN_LEVEL_N and jun["n"] >= MIN_LEVEL_N
+        else "Порівняння за рівнем не показано: замало груп."
+    )
     add("ai", f"{a['uses_pct']}%", "вакансій згадують AI-інструменти чи тестування AI", gap, a["uses"], total, "/ai")
     levels = skills_by_level(rows, top=400)
     lv = dict(levels["levels"])
     if lv.get("Senior", 0) >= MIN_LEVEL_N and lv.get("Junior", 0) >= MIN_LEVEL_N:
         si, ji = [n for n, _x in levels["levels"]].index("Senior"), [n for n, _x in levels["levels"]].index("Junior")
-        best = max(((r["cells"][si]["pct"] - r["cells"][ji]["pct"], r) for r in levels["rows"] if r["pct"] >= 10 * 100 / total),
-                   key=lambda x: abs(x[0]), default=None)
+        best = max(
+            (
+                (r["cells"][si]["pct"] - r["cells"][ji]["pct"], r)
+                for r in levels["rows"]
+                if r["pct"] >= 10 * 100 / total
+            ),
+            key=lambda x: abs(x[0]),
+            default=None,
+        )
         if best:
             diff, r = best
             hi, lo = ("senior", "junior") if diff > 0 else ("junior", "senior")
-            add("level_gap", f"{abs(round(diff))} п.п.", f"найбільший розрив між senior і junior: {r['skill']}",
+            add(
+                "level_gap",
+                f"{abs(round(diff))} п.п.",
+                f"найбільший розрив між senior і junior: {r['skill']}",
                 f"{r['cells'][si]['pct']}% senior-груп проти {r['cells'][ji]['pct']}% junior-груп; частіше це просять від {hi}, ніж від {lo}.",
-                lv["Senior"] + lv["Junior"], total, "/levels", "Рівень береться лише з назви, тож це порівняння вибірки з вказаним рівнем.")
+                lv["Senior"] + lv["Junior"],
+                total,
+                "/levels",
+                "Рівень береться лише з назви, тож це порівняння вибірки з вказаним рівнем.",
+            )
     known = sum(n for _l, n in levels["levels"])
     if known >= MIN_GROUPS:
         entry = lv.get("Trainee / Intern", 0) + lv.get("Junior", 0)
-        add("entry", f"{pct(entry, known)}%", "груп із вказаним рівнем розраховані на trainee чи junior",
+        add(
+            "entry",
+            f"{pct(entry, known)}%",
+            "груп із вказаним рівнем розраховані на trainee чи junior",
             f"Senior і lead разом: {pct(lv.get('Senior', 0) + lv.get('Lead / Head', 0), known)}%. Рівень вказано в {pct(known, total)}% груп.",
-            entry, known, "/levels")
+            entry,
+            known,
+            "/levels",
+        )
     comp = competition(rows)
     fm = {x["name"]: x for x in comp["by_format"]}
-    if "Тільки віддалено" in fm and "Тільки офіс" in fm and min(fm["Тільки віддалено"]["n"], fm["Тільки офіс"]["n"]) >= 10:
+    if (
+        "Тільки віддалено" in fm
+        and "Тільки офіс" in fm
+        and min(fm["Тільки віддалено"]["n"], fm["Тільки офіс"]["n"]) >= 10
+    ):
         r_, o_ = fm["Тільки віддалено"], fm["Тільки офіс"]
         ratio = round(r_["applications"] / o_["applications"], 1) if o_["applications"] else None
         if ratio:
-            add("remote", f"{ratio}×", "відгуків на Djinni в remote-вакансій порівняно з офісними",
+            add(
+                "remote",
+                f"{ratio}×",
+                "відгуків на Djinni в remote-вакансій порівняно з офісними",
                 f"Медіана за 30 днів: {r_['applications']} проти {o_['applications']} (n={r_['n']} і {o_['n']}).",
-                r_["n"] + o_["n"], comp["window"]["n"], "/competition", "Один знімок і лише картки Djinni: це кореляція, а не причина.")
+                r_["n"] + o_["n"],
+                comp["window"]["n"],
+                "/competition",
+                "Один знімок і лише картки Djinni: це кореляція, а не причина.",
+            )
     comps = companies(rows, 10**6)
     known_groups = sum(c["groups"] for c in comps)
     if known_groups >= total / 2 and len(comps) >= 5:
         top5 = sum(c["groups"] for c in comps[:5])
-        add("concentration", f"{pct(top5, known_groups)}%", "груп із відомою компанією належать п'ятьом роботодавцям",
+        add(
+            "concentration",
+            f"{pct(top5, known_groups)}%",
+            "груп із відомою компанією належать п'ятьом роботодавцям",
             "Найбільші: " + ", ".join(f"{c['company']} ({c['groups']})" for c in comps[:5]) + ".",
-            top5, known_groups, "/companies", "Назви компаній не зведені, а рекрутингові агенції рахуються як роботодавці.")
+            top5,
+            known_groups,
+            "/companies",
+            "Назви компаній не зведені, а рекрутингові агенції рахуються як роботодавці.",
+        )
     per_source = {s: len({r["group"] for r in rows if r["source"] == s}) for s in SOURCES}
     cross = sum(1 for g in info.values() if len(g["sources"]) > 1)
     if cross or len([n for n in per_source.values() if n]) > 1:
-        add("overlap", f"{pct(cross, total)}%", "груп є щонайменше у двох джерелах",
-            "Частка груп у кожному джерелі: " + ", ".join(f"{s} {pct(n, total)}%" for s, n in per_source.items() if n) + ".",
-            cross, total, "/quality", "Дедуплікація консервативна, тож справжній перетин може бути вищим.")
+        add(
+            "overlap",
+            f"{pct(cross, total)}%",
+            "груп є щонайменше у двох джерелах",
+            "Частка груп у кожному джерелі: "
+            + ", ".join(f"{s} {pct(n, total)}%" for s, n in per_source.items() if n)
+            + ".",
+            cross,
+            total,
+            "/quality",
+            "Дедуплікація консервативна, тож справжній перетин може бути вищим.",
+        )
     sal = sum(1 for r in rows if r["salary"])
-    add("salary", f"{pct(sal, len(rows))}%", "оголошень містять зарплату в доларах",
+    add(
+        "salary",
+        f"{pct(sal, len(rows))}%",
+        "оголошень містять зарплату в доларах",
         "На Djinni є лише рівень $–$$$$, а в robota.ua зарплата без валюти, тому ринкові зарплати з вакансій оцінювати рано.",
-        sal, len(rows), "/salaries")
+        sal,
+        len(rows),
+        "/salaries",
+    )
     dom = Counter(r["domain"] for r in rows if r["source"] == "djinni" and r["domain"])
     if sum(dom.values()) >= 20:
         top = dom.most_common(3)
-        add("domain", f"{pct(top[0][1], sum(dom.values()))}%", f"вакансій Djinni із вказаною галуззю — {top[0][0]}",
-            "Далі: " + ", ".join(f"{d} {pct(c, sum(dom.values()))}%" for d, c in top[1:]) + ".", top[0][1], sum(dom.values()), "/market")
+        add(
+            "domain",
+            f"{pct(top[0][1], sum(dom.values()))}%",
+            f"вакансій Djinni із вказаною галуззю — {top[0][0]}",
+            "Далі: " + ", ".join(f"{d} {pct(c, sum(dom.values()))}%" for d, c in top[1:]) + ".",
+            top[0][1],
+            sum(dom.values()),
+            "/market",
+        )
     return out
 
 
@@ -395,7 +639,11 @@ def timeline(rows):
         d = d.fromordinal(d.toordinal() + 1)
     first = {x: sum(1 for r in rows if _utc(r["first_seen"]).date() == x) for x in span}
     active = {x: sum(1 for r in rows if _utc(r["first_seen"]).date() <= x <= _utc(r["last_seen"]).date()) for x in span}
-    return {"days": [x.isoformat() for x in span], "first": [first[x] for x in span], "active": [active[x] for x in span]}
+    return {
+        "days": [x.isoformat() for x in span],
+        "first": [first[x] for x in span],
+        "active": [active[x] for x in span],
+    }
 
 
 def salary_levels(rows):
