@@ -26,6 +26,9 @@ class Item:
     raw_xml: str
     raw_payload_hash: str
     content_hash: str
+    # list pages: per-run metrics/fields; from_list items never rewrite the text of a listing already known
+    observation: dict | None = None
+    from_list: bool = False
 
 
 _ID_PATTERNS = {
@@ -44,6 +47,11 @@ def _text(el, tag):
 def normalize_text(markup: str) -> str:
     """Strip tags and collapse whitespace so layout noise does not count as a change."""
     return _SPACES.sub(" ", html.unescape(_TAGS.sub(" ", markup))).strip()
+
+
+def content_hash(title: str, description: str) -> str:
+    """Hash of the real text only, so feed items and list cards of the same vacancy agree."""
+    return hashlib.sha256((normalize_text(title) + "\n" + normalize_text(description)).encode()).hexdigest()
 
 
 def _parse_date(value: str):
@@ -69,7 +77,6 @@ def parse_feed(source: str, xml_text: str) -> list[Item]:
         description = _text(el, "description")
         raw_xml = ET.tostring(el, encoding="unicode")
         # content_hash ignores link query (utm), guid and pubDate: only real text changes count
-        content = normalize_text(title) + "\n" + normalize_text(description)
         items.append(
             Item(
                 source=source,
@@ -81,7 +88,7 @@ def parse_feed(source: str, xml_text: str) -> list[Item]:
                 description=description,
                 raw_xml=raw_xml,
                 raw_payload_hash=hashlib.sha256(raw_xml.encode()).hexdigest(),
-                content_hash=hashlib.sha256(content.encode()).hexdigest(),
+                content_hash=content_hash(title, description),
             )
         )
     return items

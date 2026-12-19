@@ -21,6 +21,8 @@ class Query:
     source: str
     url: str
     parent: str | None = None
+    kind: str = "feed"       # feed | dou_list | djinni_list
+    limit: int | None = None  # overrides the source's page size; None = source default
 
 
 SOURCES = [
@@ -58,6 +60,28 @@ def _robota_chains() -> list[Query]:
     return qs
 
 
+NEVER_SATURATED = 1_000_000  # the DOU list is one session, not a capped page
+_DJL = "https://djinni.co/jobs/?primary_keyword="
+# Djinni keyword search stops being relevant after page 5 (checked 2026-12-19: pages 6-8 are unrelated).
+# A page holds 14-15 cards (not always 15) and past the last page the site repeats the final page, so a page with
+# >= 10 cards counts as "full" and the next page is requested; the repeat only costs a request.
+_DJL_PAGES = 5
+_DJL_FULL_PAGE = 10
+_DJL_SLICES = {"qa": "QA", "qa-automation": "QA%20Automation",
+               **{f"qa+exp={e}": f"QA&exp_level={e}" for e in _DJ_EXP}}
+
+
+def _djinni_list_chains() -> list[Query]:
+    """Each page is the child of the previous one, so page N+1 runs only if page N came back full (>= 10 cards)."""
+    qs = []
+    for name, params in _DJL_SLICES.items():
+        for page in range(1, _DJL_PAGES + 1):
+            parent = f"djinni_list:{name}:p{page - 1}" if page > 1 else None
+            qs.append(Query(f"djinni_list:{name}:p{page}", "djinni", f"{_DJL}{params}&page={page}", parent,
+                            "djinni_list", _DJL_FULL_PAGE))
+    return qs
+
+
 def _queries() -> list[Query]:
     qs = [Query("dou:all", "dou", _DOU)]
     for exp in _DOU_EXP:
@@ -73,6 +97,8 @@ def _queries() -> list[Query]:
     for exp in _DJ_EXP:
         qs.append(Query(f"djinni:qa+exp={exp}", "djinni", f"{_DJ}QA&exp_level={exp}", "djinni:qa"))
     qs += _robota_chains()
+    qs.append(Query("dou:list", "dou", "https://jobs.dou.ua/vacancies/?category=QA", kind="dou_list", limit=NEVER_SATURATED))
+    qs += _djinni_list_chains()
     return qs
 
 

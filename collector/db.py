@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 ALLOWED = ("approved", "approved_limited")
@@ -39,18 +40,18 @@ def sync_config(conn, sources, queries):
         limits = {s.name: s.expected_limit for s in sources}
         for q in queries:  # parents come before children in config order
             cur.execute(
-                "insert into source_queries(query_id, source, url, parent_query_id, expected_limit) "
-                "values (%s,%s,%s,%s,%s) on conflict (query_id) do update set "
-                "url = excluded.url, parent_query_id = excluded.parent_query_id, expected_limit = excluded.expected_limit",
-                (q.query_id, q.source, q.url, q.parent, limits[q.source]))
+                "insert into source_queries(query_id, source, url, parent_query_id, expected_limit, kind) "
+                "values (%s,%s,%s,%s,%s,%s) on conflict (query_id) do update set url = excluded.url, "
+                "parent_query_id = excluded.parent_query_id, expected_limit = excluded.expected_limit, kind = excluded.kind",
+                (q.query_id, q.source, q.url, q.parent, q.limit or limits[q.source], q.kind))
     conn.commit()
 
 
 def runnable_queries(conn):
-    """Enabled queries of sources whose permission_status allows collection, as (query_id, source, url, parent, limit)."""
+    """Enabled queries of sources whose permission_status allows collection, as (query_id, source, url, parent, limit, kind)."""
     with conn.cursor() as cur:
         cur.execute(
-            "select q.query_id, q.source, q.url, q.parent_query_id, q.expected_limit "
+            "select q.query_id, q.source, q.url, q.parent_query_id, q.expected_limit, q.kind "
             "from source_queries q join source_registry s using (source) "
             "where q.enabled and s.permission_status = any(%s) order by q.query_id", (list(ALLOWED),))
         return cur.fetchall()
@@ -81,7 +82,32 @@ def record_query_run(cur, run_id, query_id, http_status, count, limit, saturated
 
 
 def ingest_item(cur, run_id, query_id, item) -> str:
-    """Upsert the listing, append a raw row when the text is new. Returns 'new', 'changed' or 'unchanged'."""
+    """Upsert the listing, append a raw row when the text is new, store the list-page observation if any.
+
+    Returns 'new', 'changed' or 'unchanged'. A list item for a listing we already know only records the sighting
+    and the observation: its text may be a differently truncated copy of what the feed gave.
+    """
+    status = None
+    if item.from_list:
+        cur.execute("update listings set last_seen_at = now() where source = %s and external_id = %s returning 1",
+                    (item.source, item.external_id))
+        status = "unchanged" if cur.fetchone() else None
+    if status is None:
+        status = _ingest_listing(cur, run_id, query_id, item)
+    if item.observation:
+        o = item.observation
+        cur.execute(
+            "insert into vacancy_metric_observations(source, external_id, run_id, query_id, views_raw, views, "
+            "applications_raw, applications, applications_window_days, salary_level, source_updated_raw, "
+            "source_updated_label, payload) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "on conflict (run_id, source, external_id) do nothing",
+            (item.source, item.external_id, run_id, query_id, o.get("views_raw"), o.get("views"),
+             o.get("applications_raw"), o.get("applications"), o.get("applications_window_days"),
+             o.get("salary_level"), o.get("source_updated_raw"), o.get("source_updated_label"), Jsonb(o["payload"])))
+    return status
+
+
+def _ingest_listing(cur, run_id, query_id, item) -> str:
     cur.execute(
         "insert into listings(source, external_id, url, title, company_slug, published_at, current_hash, first_query_id) "
         "values (%s,%s,%s,%s,%s,%s,%s,%s) "

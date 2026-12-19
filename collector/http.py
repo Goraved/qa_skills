@@ -32,14 +32,19 @@ class Fetcher:
 
     def get(self, url):
         """Return (http_status, body). Raises RateLimited on repeated 429, OSError after retries."""
+        status, body, _ = self.request(url)
+        return status, body
+
+    def request(self, url, data=None, headers=None):
+        """GET, or POST when `data` is bytes. Returns (http_status, body, response_headers)."""
         host = urlsplit(url).netloc
         limited = 0
         for attempt in range(RETRIES + 1):
             self._wait(host)
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, **(headers or {})})
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT, context=_TLS) as resp:
-                    return resp.status, resp.read().decode("utf-8", errors="replace")
+                    return resp.status, resp.read().decode("utf-8", errors="replace"), resp.headers
             except urllib.error.HTTPError as exc:
                 if exc.code == 429:
                     limited += 1
@@ -47,7 +52,7 @@ class Fetcher:
                         raise RateLimited(url) from exc
                     self._sleep(float(exc.headers.get("Retry-After", 30)))
                 elif exc.code < 500 or attempt == RETRIES:
-                    return exc.code, ""
+                    return exc.code, "", exc.headers
             except OSError:
                 if attempt == RETRIES:
                     raise

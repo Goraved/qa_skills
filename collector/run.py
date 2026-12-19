@@ -5,8 +5,9 @@ import sys
 from collections import Counter, defaultdict, deque
 
 from collector import config, db, details
-from collector.feeds import FeedError, parse_response
+from collector.feeds import FeedError
 from collector.http import Fetcher, RateLimited
+from collector.lists import fetch_query
 
 
 class DrySink:
@@ -27,7 +28,7 @@ class DbSink:
         self.totals = Counter()
 
     def record(self, q, status, items, limit, saturated, error):
-        coverage = "failed" if error else "saturated" if saturated else "complete"
+        coverage = ("partial" if items else "failed") if error else "saturated" if saturated else "complete"
         with self.conn.transaction(), self.conn.cursor() as cur:
             for item in items:
                 self.totals[db.ingest_item(cur, self.run_id, q.query_id, item)] += 1
@@ -48,11 +49,7 @@ def collect(fetcher, queries, limits, sink) -> bool:
             continue
         status, items, error = None, [], None
         try:
-            status, body = fetcher.get(q.url)
-            if status != 200:
-                error = f"HTTP {status}"
-            else:
-                items = parse_response(q.source, body)
+            status, items, error = fetch_query(fetcher, q)
         except RateLimited:
             blocked.add(q.source)
             error = "rate limited (429), source skipped for this run"
@@ -60,10 +57,11 @@ def collect(fetcher, queries, limits, sink) -> bool:
             error = str(exc)[:300]
         if q.parent is None and not error and not items:
             error = "root query returned 0 items (feed changed or empty)"
-        limit = limits[q.source]
+        limit = q.limit or limits[q.source]
         saturated = len(items) >= limit
         sink.record(q, status, items, limit, saturated, error)
-        ok &= error is None or q.parent is not None  # a failing child slice is a coverage gap, not a failed run
+        # a failing child slice or list page is a coverage gap, not a failed run: the RSS stays the baseline
+        ok &= error is None or q.parent is not None or q.kind != "feed"
         if saturated:
             queue.extend(children[q.query_id])
     return ok
@@ -88,7 +86,8 @@ def main(argv=None) -> int:
     conn = db.connect(os.environ["DATABASE_URL"])
     db.migrate(conn)
     db.sync_config(conn, config.SOURCES, config.QUERIES)
-    queries = [config.Query(i, s, u, p) for i, s, u, p, _ in db.runnable_queries(conn) if pick(config.Query(i, s, u, p))]
+    queries = [q for q in (config.Query(i, s, u, p, k, lim if k != "feed" else None)
+                           for i, s, u, p, lim, k in db.runnable_queries(conn)) if pick(q)]
     run_id = db.start_run(conn, args.trigger)
     sink, ok, error = DbSink(conn, run_id), False, None
     try:
