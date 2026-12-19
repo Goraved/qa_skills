@@ -14,10 +14,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "djlint>=1.36",
+    "djlint==1.36.4",  # same version as the djLint hook in .pre-commit-config.yaml; newer ones add rules we have not adopted
     "pre-commit",
     "pytest",
-    "ruff",
+    "ruff==0.17.8",  # same version as the ruff hook in .pre-commit-config.yaml
 ]
 
 [tool.uv]
