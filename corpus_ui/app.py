@@ -1,6 +1,5 @@
 """Local analytics UI over the corpus in Postgres: `python -m corpus_ui` (DATABASE_URL in the environment)."""
 
-import hmac
 import json
 import os
 import re
@@ -24,23 +23,10 @@ DOU_SALARY_REPORTS = (
 )
 
 
-@app.before_request
-def gate():
-    """The deployed site holds raw vacancy texts, so it is private: HTTP Basic with UI_PASSWORD (any user name).
-    On Vercel a missing password closes the site instead of opening it; locally it stays open."""
-    password = os.environ.get("UI_PASSWORD")
-    if not password:
-        return Response("UI_PASSWORD is not set", 503) if os.environ.get("VERCEL") else None
-    auth = request.authorization
-    if auth and hmac.compare_digest((auth.password or "").encode(), password.encode()):
-        return None
-    return Response("Потрібен пароль", 401, {"WWW-Authenticate": 'Basic realm="QA SKILLS", charset="UTF-8"'})
-
-
 @app.after_request
-def private(resp):
+def noindex(resp):
+    """The site is open to everyone but stays out of search engines for now."""
     if request.endpoint != "static":
-        resp.headers.setdefault("Cache-Control", "private, no-store")
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
     return resp
 
@@ -56,7 +42,7 @@ def connect():
 
 def corpus():
     """One snapshot per 60 s; the corpus changes a few times a day."""
-    if time.time() - _cache["at"] > 60 or request.args.get("refresh"):
+    if time.time() - _cache["at"] > 60:  # no forced reload from the URL: anonymous visitors could hammer the DB
         conn = connect()
         try:
             _cache["value"] = data.load(conn)
@@ -359,7 +345,7 @@ def export_page():
             conn.close()
     return render_template(
         "export.html",
-        datasets=export.DATASETS,
+        datasets=export.datasets(),
         tables=list(export.TABLES),
         counts=counts,
         sources=export.SOURCES,

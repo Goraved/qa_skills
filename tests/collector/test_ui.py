@@ -608,32 +608,28 @@ def test_favicon_is_served_and_linked():
     assert client.get("/static/favicon.svg").status_code == 200 and client.get("/static/ui.css").status_code == 200
 
 
-def test_site_is_open_locally_but_closed_without_a_password_on_vercel(monkeypatch):
-    from corpus_ui import app as ui
+def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, tmp_path, monkeypatch):
+    import zipfile
 
-    client = ui.app.test_client()
-    monkeypatch.delenv("UI_PASSWORD", raising=False)
-    monkeypatch.delenv("VERCEL", raising=False)
-    assert client.get("/favicon.ico").status_code == 200  # local development stays open
+    client = _client(conn, tmp_path, monkeypatch)
+    period = "from=2000-01-01&to=2999-12-31&scope=all"
+
+    def header(data):
+        return next(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+
+    local = client.get(f"/export/raw_items.csv?{period}").data
+    assert "payload" in header(local) and b"word7" in local  # run locally: the owner gets the full texts
+
     monkeypatch.setenv("VERCEL", "1")
-    assert client.get("/favicon.ico").status_code == 503  # deployed without a password: closed, not open
-
-
-def test_password_gate_uses_basic_auth_and_hides_pages_from_caches(monkeypatch):
-    import base64
-
-    from corpus_ui import app as ui
-
-    client = ui.app.test_client()
-    monkeypatch.setenv("UI_PASSWORD", "s3cret-test")
-    basic = lambda pw: {"Authorization": "Basic " + base64.b64encode(f"anyone:{pw}".encode()).decode()}
-    denied = client.get("/favicon.ico")
-    assert denied.status_code == 401 and denied.headers["WWW-Authenticate"].startswith("Basic")
-    assert client.get("/favicon.ico", headers=basic("wrong")).status_code == 401
-    assert client.get("/favicon.ico", headers=basic("s3cret-test")).status_code == 200
-    assert denied.headers["Cache-Control"] == "private, no-store" and "noindex" in denied.headers["X-Robots-Tag"]
-    css = client.get("/static/ui.css", headers=basic("s3cret-test"))
-    assert css.status_code == 200 and "no-store" not in css.headers.get("Cache-Control", "")  # assets may be cached
+    for url in ("/", "/export", f"/export/raw_items.csv?{period}"):
+        resp = client.get(url)
+        assert resp.status_code == 200 and "WWW-Authenticate" not in resp.headers, url
+        assert resp.headers["X-Robots-Tag"] == "noindex, nofollow"
+    public = client.get(f"/export/raw_items.csv?{period}").data
+    assert "payload" not in header(public) and b"word7" not in public
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/export/all.zip?{period}").data))
+    assert all(b"word7 word8" not in z.read(n) for n in z.namelist() if n.startswith("raw/raw_items"))
+    assert "без текстів" in client.get("/export").data.decode()
 
 
 # ------------------------------------------------------------------ streaming exports

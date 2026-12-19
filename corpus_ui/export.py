@@ -9,6 +9,7 @@ import csv
 import io
 import itertools
 import json
+import os
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 
@@ -172,6 +173,7 @@ _RAW_SQL = (
     "where r.fetched_at >= %(frm)s and r.fetched_at < %(to)s and (%(src)s::text[] is null or r.source = any(%(src)s::text[])) "
     "order by r.source, r.external_id, r.fetched_at"
 )
+_RAW_PUBLIC_SQL = _RAW_SQL.replace(", r.payload from", " from")
 _OBS_SQL = (
     "select o.source, o.external_id, l.title, o.observed_at, o.run_id, o.query_id, o.views_raw, o.views, o.applications_raw, "
     "o.applications, o.applications_window_days, o.salary_level, o.source_updated_raw, o.payload::text as payload "
@@ -236,6 +238,18 @@ DATASETS = {
 }
 
 
+def datasets():
+    """The registry for this deployment. The public site (Vercel) does not republish vacancy descriptions: its raw
+    versions carry ids, hashes and times only. Run the app locally, with your own DATABASE_URL, for the full texts."""
+    if not os.environ.get("VERCEL"):
+        return DATASETS
+    about = (
+        "Усі збережені версії оголошень: хеші, запуск, запит і час збирання. Тексти вакансій публічний сайт не "
+        "віддає, вони є на сайті джерела."
+    )
+    return {**DATASETS, "raw_items": ("Версії оголошень (без текстів)", about, _RAW_PUBLIC_SQL)}
+
+
 def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=False):
     """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope.
     With `stream` the rows are a lazy iterator over a server-side cursor; the caller must stay inside the transaction."""
@@ -244,7 +258,7 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=F
         cols, rows = listings(conn, corpus_rows, start, end, sources)
         keyed = cols.index("source"), cols.index("external_id")
     else:
-        cols, rows = _sql(conn, DATASETS[name][2], start, end, sources, stream)
+        cols, rows = _sql(conn, datasets()[name][2], start, end, sources, stream)
         keyed = (cols.index("source"), cols.index("external_id")) if "external_id" in cols else None
     if qa_keys is not None and keyed:
         pick = (r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys)
@@ -254,7 +268,7 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=F
 
 def count(conn, name, corpus_rows, start, end, sources, qa_keys=None):
     """Rows of a dataset without pulling its texts: SQL datasets keyed by listing send only (source, external_id)."""
-    query = DATASETS[name][2]
+    query = datasets()[name][2]
     if query is None:
         return len(dataset(conn, name, corpus_rows, start, end, sources, qa_keys)[1])
     start = start or datetime(1970, 1, 1, tzinfo=UTC)

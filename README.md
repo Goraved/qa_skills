@@ -30,11 +30,13 @@ Dependencies live in `pyproject.toml` and are locked in `uv.lock`: add one with 
 
 ## Deploy (Vercel)
 
-Import the repository with the Flask preset and the repository root as the root directory. Set two environment variables:
+Import the repository with the Flask preset and the repository root as the root directory. Set one environment variable,
+`DATABASE_URL` (the Postgres URL, marked Sensitive), for Production and Preview.
 
-- `DATABASE_URL`: the Postgres URL (mark it Sensitive).
-- `UI_PASSWORD`: the site holds raw vacancy texts, so it is private. It asks for HTTP Basic auth with this password (any user name),
-  and answers 503 on Vercel when the password is not set.
+The site is public and needs no login. It only reads the database, and it does not republish vacancy descriptions: there the
+raw-version export has ids, hashes and times only (run the app locally with your own `DATABASE_URL` for the full texts).
+Pages are sent with `noindex`. Anything that would change data, such as a button that starts a collection, must come with
+authorisation first. Preview deployments may still be behind Vercel's own Deployment Protection (a project setting).
 
 CSV and ZIP exports are streamed from server-side database cursors, so their size is not limited by Vercel's 4.5 MB response cap.
 
