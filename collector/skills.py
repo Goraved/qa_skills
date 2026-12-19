@@ -26,7 +26,8 @@ DICTIONARY = Path(__file__).with_name("skills.yaml")
 CATEGORIES = {
     "language", "web_automation", "mobile_automation", "mobile_tool", "test_framework", "bdd", "api_tool", "protocol",
     "perf_tool", "ci_cd", "build_tool", "vcs", "infra", "cloud", "device_cloud", "os", "database", "messaging",
-    "observability", "web_basics", "network", "embedded", "dev_framework", "issue_tracking", "test_management", "documentation", "debug_tool", "security",
+    "observability", "web_basics", "network", "embedded", "compliance", "business_systems", "office_tools", "analytics",
+    "domain_knowledge", "collaboration", "dev_framework", "issue_tracking", "test_management", "documentation", "debug_tool", "security",
     "testing_type", "process", "methodology", "certification", "architecture", "ai_usage", "ai_testing", "ai_mention", "ml",
 }
 EVIDENCE_PAD = 50

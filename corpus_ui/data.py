@@ -27,13 +27,14 @@ def load(conn) -> dict:
     if run_id:
         groups = {(s, e): g for s, e, g in conn.execute(
             "select source, external_id, group_id from vacancy_match_groups where match_run_id = %s", (run_id[0],))}
-    skills = {}
+    skills, sections = {}, {}
     for s, e, name, cat, section, evidence in conn.execute(
             "select v.source, v.external_id, s.name, s.category, v.section, v.evidence from vacancy_skills v "
             "join skills s using (skill_id) join listings l on l.source = v.source and l.external_id = v.external_id "
             "and l.current_hash = v.content_hash where v.dict_version = "
             "(select dict_version from skill_dictionary_versions order by loaded_at desc limit 1)"):
         skills.setdefault((s, e), {}).setdefault(name, (cat, section, evidence))
+        sections.setdefault((s, e), {}).setdefault(name, set()).add(section)
     analysed = {(s, e): src for s, e, src in conn.execute(
         "select a.source, a.external_id, a.text_source from vacancy_text_analysis a join listings l on l.source = a.source "
         "and l.external_id = a.external_id and l.current_hash = a.content_hash where a.dict_version = "
@@ -42,9 +43,12 @@ def load(conn) -> dict:
         "select distinct on (source, external_id) source, external_id, views, applications, "
         "applications_window_days, salary_level, payload from vacancy_metric_observations "
         "order by source, external_id, observed_at desc")}
+    published, source_date = {}, {}
     rows = []
-    for s, e, title, url, first, last in conn.execute(
-            "select source, external_id, title, url, first_seen_at, last_seen_at from listings order by source, external_id"):
+    for s, e, title, url, first, last, pub, raw_date in conn.execute(
+            "select source, external_id, title, url, first_seen_at, last_seen_at, published_at, source_date_raw "
+            "from listings order by source, external_id"):
+        published[(s, e)], source_date[(s, e)] = pub, raw_date
         f = facts[(s, e)]
         views, apps, window, level, payload = obs.get((s, e), (None,) * 5)
         payload = payload or {}
@@ -52,7 +56,8 @@ def load(conn) -> dict:
         rows.append({
             "source": s, "id": e, "title": title or "", "url": url, "company": f.company_name or f.company or "?",
             "group": groups.get((s, e)) or f"{s}:{e}", "levels": sorted(f.levels), "roles": sorted(f.roles),
-            "skills": sk, "analysed": (s, e) in analysed, "text_source": analysed.get((s, e)), "first_seen": first, "last_seen": last,
+            "skills": sk, "sections": sections.get((s, e), {}), "analysed": (s, e) in analysed, "text_source": analysed.get((s, e)), "published": published.get((s, e)),
+            "source_date_raw": source_date.get((s, e)), "first_seen": first, "last_seen": last,
             "qa_like": bool(QA_TITLE.search(title or "")) and (
                 len(sk) >= 2 or (analysed.get((s, e)) == "snippet" and bool(STRONG_QA_TITLE.search(title or "")))),
             "salary": usd_range(title) or usd_range(payload.get("salary_raw")),
@@ -60,7 +65,10 @@ def load(conn) -> dict:
             "experience": payload.get("experience"), "english": payload.get("english"),
             "views": views, "applications": apps, "window": window, "salary_level": level,
         })
-    return {"rows": rows, "match": conn.execute("select match_run_id, algorithm_version, created_at, listing_count, "
+    coverage = conn.execute(
+        "select sq.source, q.coverage_status, count(*) from query_runs q join source_queries sq using (query_id) "
+        "where q.run_id = (select max(run_id) from collection_runs where status = 'ok') group by 1, 2 order by 1, 2").fetchall()
+    return {"rows": rows, "coverage": coverage, "match": conn.execute("select match_run_id, algorithm_version, created_at, listing_count, "
             "group_count from vacancy_match_latest").fetchone(),
             "dict": conn.execute("select dict_version, skill_count from skill_dictionary_versions "
                                  "order by loaded_at desc limit 1").fetchone(),

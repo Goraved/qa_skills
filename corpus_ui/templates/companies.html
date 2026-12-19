@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Компанії{% endblock %}{% block body %}
+<h1>Компанії</h1><p class="mut">За кількістю груп вакансій (одна група — одна канонічна вакансія між джерелами). Імена беруться з джерел як є, без злиття назв, тому одна компанія може траплятися під двома написаннями.</p>
+<div class="card"><table><tr><th>компанія</th><th class="n">груп</th><th class="n">оголошень</th><th>джерела</th><th>домен</th><th>рівні</th><th>найчастіші навички</th><th class="n">перегляди</th></tr>
+{% for c in rows %}<tr><td>{{ c.company }}</td><td class="n">{{ c.groups }}</td><td class="n">{{ c.listings }}</td><td class="small">{{ c.sources|join(', ') }}</td><td class="small">{{ c.domain or '—' }}</td>
+<td class="small">{{ c.levels|join(', ') or '—' }}</td><td class="small">{% for s in c.top %}<span class="tag">{{ s }}</span> {% endfor %}</td><td class="n">{{ c.views if c.views is not none else '—' }}</td></tr>{% endfor %}</table>
+<p class="small mut">Перегляди — медіана по оголошеннях Djinni цієї компанії, коли вони є.</p></div>
+{% endblock %}

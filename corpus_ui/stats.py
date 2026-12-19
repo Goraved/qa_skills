@@ -1,5 +1,6 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
 from collections import Counter, defaultdict
+from itertools import combinations
 from statistics import median
 
 LEVEL_NAMES = {0: "Trainee / Intern", 1: "Junior", 2: "Middle", 3: "Senior", 4: "Lead / Head"}
@@ -103,3 +104,170 @@ def market(rows):
             "experience": table(djc("experience"), len(dj)), "english": table(djc("english"), len(dj)),
             "djinni_listings": len(dj), "salary": salary, "salary_cover": salary_cover, "popular": popular,
             "first_seen": sorted(days.items(), key=lambda kv: kv[0][1])}
+
+
+# ---------------------------------------------------------------- deeper analytics (group level unless noted)
+AI_CATS = ("ai_usage", "ai_testing")
+FRAMEWORKS = ("Playwright", "Selenium", "Cypress", "Appium", "WebdriverIO", "Robot Framework", "Katalon")
+LANGUAGES = ("Python", "Java", "JavaScript", "TypeScript", "C#", "Kotlin")
+_PAIR_SKIP = {"process", "testing_type", "methodology", "ai_mention", "os", "protocol", "vcs", "embedded", "domain_knowledge"}
+
+
+def group_info(rows):
+    """gid -> {'rows', 'skills': {name: (category, sections)}, 'levels': set of names, 'company', 'sources'}."""
+    out = {}
+    for gid, g in by_group(rows).items():
+        skills = {}
+        for r in g:
+            for name, (cat, _sec, _ev) in r["skills"].items():
+                skills.setdefault(name, (cat, set()))[1].update(r["sections"].get(name, ()))
+        out[gid] = {"rows": g, "skills": skills, "levels": {LEVEL_NAMES[x] for r in g for x in r["levels"]},
+                    "company": g[0]["company"], "sources": {r["source"] for r in g}}
+    return out
+
+
+def filter_level(rows, level):
+    """Keep the listings whose group mentions `level` in any title."""
+    if not level:
+        return rows
+    keep = {gid for gid, g in group_info(rows).items() if level in g["levels"]}
+    return [r for r in rows if r["group"] in keep]
+
+
+def skills_by_level(rows, top=30):
+    info = group_info(rows)
+    levels = list(LEVEL_NAMES.values())
+    totals = {lv: sum(1 for g in info.values() if lv in g["levels"]) for lv in levels}
+    counts = Counter(n for g in info.values() for n in g["skills"])
+    out = []
+    for name, n in counts.most_common(top):
+        cells = []
+        for lv in levels:
+            k = sum(1 for g in info.values() if lv in g["levels"] and name in g["skills"])
+            cells.append({"n": k, "pct": pct(k, totals[lv])})
+        cat = next(g["skills"][name][0] for g in info.values() if name in g["skills"])
+        out.append({"skill": name, "category": cat, "pct": pct(n, len(info)), "cells": cells})
+    return {"levels": [(lv, totals[lv]) for lv in levels], "rows": out, "total": len(info),
+            "unlabelled": sum(1 for g in info.values() if not g["levels"])}
+
+
+def stacks(rows):
+    info = group_info(rows)
+    auto = [g for g in info.values() if "Test automation" in g["skills"]]
+
+    def n_with(pred):
+        return sum(1 for g in auto if pred(g["skills"]))
+    matrix = [{"framework": f, "total": n_with(lambda s, f=f: f in s),
+               "cells": [n_with(lambda s, f=f, lang=lang: f in s and lang in s) for lang in LANGUAGES]} for f in FRAMEWORKS]
+    matrix = [m for m in matrix if m["total"]]
+    pairs = Counter()
+    for g in info.values():
+        names = sorted(n for n, (cat, _s) in g["skills"].items() if cat not in _PAIR_SKIP)
+        pairs.update(combinations(names, 2))
+    ci = Counter(n for g in auto for n in g["skills"] if g["skills"][n][0] in ("ci_cd", "infra", "cloud", "vcs", "api_tool", "database"))
+    return {"automation_groups": len(auto), "total": len(info), "languages": LANGUAGES, "matrix": matrix,
+            "support": table(ci, len(auto), 14), "pairs": [{"pair": f"{a} + {b}", "n": n, "pct": pct(n, len(info))}
+                                                          for (a, b), n in pairs.most_common(20)]}
+
+
+def ai(rows):
+    info = group_info(rows)
+
+    def uses(g):
+        return any(cat in AI_CATS for cat, _s in g["skills"].values())
+    total = len(info)
+    levels = [{"level": lv, "n": (n := sum(1 for g in info.values() if lv in g["levels"])),
+               "pct": pct(sum(1 for g in info.values() if lv in g["levels"] and uses(g)), n)} for lv in LEVEL_NAMES.values()]
+    listing_uses = lambda r: any(cat in AI_CATS for cat, _s, _e in r["skills"].values())
+    by_source = [{"source": s, "n": len(mine := [r for r in rows if r["source"] == s]),
+                  "pct": pct(sum(1 for r in mine if listing_uses(r)), len(mine))} for s in SOURCES if any(r["source"] == s for r in rows)]
+    domains = defaultdict(list)
+    for r in rows:
+        if r["source"] == "djinni" and r["domain"]:
+            domains[r["domain"]].append(r)
+    by_domain = sorted(({"domain": d, "n": len(v), "pct": pct(sum(1 for r in v if listing_uses(r)), len(v))}
+                        for d, v in domains.items() if len(v) >= 5), key=lambda x: -x["pct"])
+    tools = Counter(n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in AI_CATS + ("ml", "ai_mention"))
+    examples = []
+    for r in rows:
+        for name, (cat, section, evidence) in r["skills"].items():
+            if cat in AI_CATS and section == "requirements":
+                examples.append({"title": r["title"], "company": r["company"], "skill": name, "evidence": evidence,
+                                 "source": r["source"], "id": r["id"]})
+    return {"total": total, "uses": sum(1 for g in info.values() if uses(g)), "uses_pct": pct(sum(1 for g in info.values() if uses(g)), total),
+            "mention_pct": pct(sum(1 for g in info.values() if "AI mention" in g["skills"]), total), "levels": levels,
+            "by_source": by_source, "by_domain": by_domain, "tools": table(tools, total, 14), "examples": examples[:10]}
+
+
+def companies(rows, limit=25):
+    info = group_info(rows)
+    per = defaultdict(list)
+    for g in info.values():
+        if g["company"] != "?":
+            per[g["company"]].append(g)
+    out = []
+    for name, gs in per.items():
+        skills = Counter(n for g in gs for n in g["skills"])
+        listing = [r for g in gs for r in g["rows"]]
+        views = [r["views"] for r in listing if r["views"] is not None]
+        out.append({"company": name, "groups": len(gs), "listings": len(listing),
+                    "sources": sorted({s for g in gs for s in g["sources"]}),
+                    "domain": next((r["domain"] for r in listing if r["domain"]), None),
+                    "top": [n for n, _c in skills.most_common(6)], "views": round(median(views)) if views else None,
+                    "levels": sorted({lv for g in gs for lv in g["levels"]})})
+    return sorted(out, key=lambda c: (-c["groups"], c["company"]))[:limit]
+
+
+def co_skills(rows, skill, limit=12):
+    info = group_info(rows)
+    with_skill = [g for g in info.values() if skill in g["skills"]]
+    c = Counter(n for g in with_skill for n in g["skills"] if n != skill)
+    base = Counter(n for g in info.values() for n in g["skills"])
+    return [{"skill": n, "n": k, "pct": pct(k, len(with_skill)), "lift": round((k / len(with_skill)) / (base[n] / len(info)), 1)}
+            for n, k in c.most_common(limit)], len(with_skill)
+
+
+def competition(rows):
+    dj = [r for r in rows if r["source"] == "djinni" and r["views"] is not None and r["applications"] is not None]
+
+    def summary(rs):
+        if not rs:
+            return None
+        return {"n": len(rs), "views": round(median(r["views"] for r in rs)), "applications": round(median(r["applications"] for r in rs)),
+                "per100": round(median(100 * r["applications"] / r["views"] for r in rs if r["views"]), 1)}
+    window = [r for r in dj if r["window"] == 30]
+    alltime = [r for r in dj if not r["window"]]
+
+    def split(key):
+        groups = defaultdict(list)
+        for r in window:
+            for k in key(r):
+                groups[k].append(r)
+        return sorted(({"name": k, **summary(v)} for k, v in groups.items() if len(v) >= 4), key=lambda x: -x["applications"])
+    per_view = [r for r in window if r["views"] >= 100]
+    pick = lambda r: {"title": r["title"], "company": r["company"], "views": r["views"], "applications": r["applications"],
+                      "id": r["id"], "per100": round(100 * r["applications"] / r["views"], 1)}
+    return {"all": summary(dj), "window": summary(window), "alltime": summary(alltime),
+            "by_level": split(lambda r: [LEVEL_NAMES[x] for x in r["levels"]] or ["не вказано в назві"]),
+            "by_format": split(lambda r: [r["work_format"] or "не вказано"]),
+            "by_domain": split(lambda r: [r["domain"]] if r["domain"] else []),
+            "top": [pick(r) for r in sorted(window, key=lambda r: -r["applications"])[:8]],
+            "quiet": [pick(r) for r in sorted(per_view, key=lambda r: r["applications"] / r["views"])[:8]]}
+
+
+def quality(rows, coverage=()):
+    per = []
+    for s in SOURCES:
+        mine = [r for r in rows if r["source"] == s]
+        if not mine:
+            continue
+        n = len(mine)
+        per.append({"source": s, "n": n, "company": pct(sum(1 for r in mine if r["company"] != "?"), n),
+                    "salary": pct(sum(1 for r in mine if r["salary"]), n), "level": pct(sum(1 for r in mine if r["levels"]), n),
+                    "skills": pct(sum(1 for r in mine if r["skills"]), n), "avg_skills": round(sum(len(r["skills"]) for r in mine) / n, 1),
+                    "text": dict(Counter(r["text_source"] or "—" for r in mine)),
+                    "last_seen": max(r["last_seen"] for r in mine), "first_seen": min(r["first_seen"] for r in mine)})
+    cov = defaultdict(dict)
+    for source, status, n in coverage:
+        cov[source][status] = n
+    return {"per_source": per, "coverage": dict(cov), "empty_skills": [r for r in rows if not r["skills"]][:12]}

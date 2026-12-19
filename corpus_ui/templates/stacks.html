@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}Стеки{% endblock %}{% block body %}
+<h1>Стеки автоматизації</h1><p class="mut">Груп з автоматизацією: <b>{{ s.automation_groups }}</b> із {{ s.total }}. Фреймворк і мова згадані в одній групі — це не доказ, що вони використовуються разом.</p>
+<div class="grid"><div class="card"><h2 style="margin-top:0">Фреймворк × мова (групи)</h2>
+<div style="overflow-x:auto"><table><tr><th>фреймворк</th><th class="n">усього</th>{% for l in s.languages %}<th class="n">{{ l }}</th>{% endfor %}</tr>
+{% for m in s.matrix %}<tr><td>{{ m.framework }}</td><td class="n">{{ m.total }}</td>{% for c in m.cells %}<td class="n {{ 'mut' if not c }}">{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div></div>
+<div class="card"><h2 style="margin-top:0">Що ще просять з автоматизацією</h2><p class="small mut">CI/CD, інфраструктура, хмара, git, API-інструменти, бази даних.</p>
+<table>{% for r in s.support %}<tr><td><a href="/skills/{{ r.name }}?scope={{ scope }}">{{ r.name }}</a></td><td class="n">{{ r.n }}</td><td class="n">{{ r.pct }}%</td><td><div class="track"><div class="bar" style="width:{{ r.pct }}%"></div></div></td></tr>{% endfor %}</table></div></div>
+<h2>Найчастіші пари навичок</h2><div class="card"><p class="small mut">Без процесів, типів тестування, методологій і ОС: лише технології.</p>
+<table>{% for p in s.pairs %}<tr><td>{{ p.pair }}</td><td class="n">{{ p.n }}</td><td class="n">{{ p.pct }}%</td></tr>{% endfor %}</table></div>
+{% endblock %}

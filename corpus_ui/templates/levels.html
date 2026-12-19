@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Рівні{% endblock %}{% block body %}
+<h1>Навички за рівнем</h1><p class="mut">Частка груп, де згадано навичку, у розрізі рівня з назви. Груп усього {{ t.total }}, без рівня в назві {{ t.unlabelled }}: ці групи в колонках рівнів не враховані, тож колонки не підсумовуються.</p>
+<div class="card"><table><tr><th>навичка</th><th class="n">усі</th>{% for lv,n in t.levels %}<th class="n">{{ lv }}<div class="small">n={{ n }}</div></th>{% endfor %}</tr>
+{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill }}?scope={{ scope }}">{{ r.skill }}</a> <span class="tag">{{ r.category }}</span></td><td class="n">{{ r.pct }}%</td>
+{% for c in r.cells %}<td class="n {{ 'mut' if t.levels[loop.index0][1] < 8 }}">{{ c.pct }}%<div class="small mut">{{ c.n }}</div></td>{% endfor %}</tr>{% endfor %}</table>
+<p class="small mut">Сірі колонки: менше 8 груп, відсотки там ненадійні.</p></div>
+{% endblock %}

@@ -21,7 +21,7 @@ mark{background:#3a4a2a;color:#d6f5b0;padding:0 2px;border-radius:2px}
 form.f{display:flex;gap:10px;margin:10px 0 16px;flex-wrap:wrap}input,select{background:#0f1217;border:1px solid var(--line);color:var(--tx);padding:6px 10px;border-radius:6px}
 </style></head><body>
 <header><b>QA SKILLS</b>
-<nav>{% for href,label in [('/','Огляд'),('/skills','Навички'),('/market','Ринок'),('/vacancies','Вакансії')] %}
+<nav>{% for href,label in [('/','Огляд'),('/skills','Навички'),('/market','Ринок'),('/levels','Рівні'),('/stacks','Стеки'),('/ai','AI'),('/companies','Компанії'),('/competition','Конкуренція'),('/quality','Якість'),('/vacancies','Вакансії'),('/export','Експорт')] %}
 <a href="{{ href }}?scope={{ scope }}" class="{{ 'on' if path==href or (href!='/' and path.startswith(href)) }}">{{ label }}</a> &nbsp;{% endfor %}</nav>
 <span class="sp"></span>
 <span class="small mut">вибірка:

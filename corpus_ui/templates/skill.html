@@ -1,5 +1,9 @@
 {% extends "base.html" %}{% block title %}{{ name }}{% endblock %}{% block body %}
 <h1>{{ name }}</h1><p class="mut">{{ rows|length }} оголошень. Контекст — частина тексту, де навичку знайдено; розділ визначено евристикою за заголовками.</p>
+{% if co %}<h2>Разом із цим</h2><div class="card"><p class="small mut">З {{ groups }} груп, де є «{{ name }}». Lift — у скільки разів частіше за середнє по вибірці.</p>
+<table><tr><th>навичка</th><th class="n">груп</th><th class="n">%</th><th class="n">lift</th></tr>
+{% for c in co %}<tr><td><a href="/skills/{{ c.skill }}?scope={{ scope }}">{{ c.skill }}</a></td><td class="n">{{ c.n }}</td><td class="n">{{ c.pct }}%</td><td class="n">{{ c.lift }}×</td></tr>{% endfor %}</table></div>{% endif %}
+<h2>Оголошення</h2>
 <div class="card"><table><tr><th>джерело</th><th>вакансія</th><th>компанія</th><th>розділ</th><th>контекст</th></tr>
 {% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}?scope={{ scope }}">{{ r.title[:70] }}</a></td><td>{{ r.company }}</td>
 <td><span class="tag">{{ r.section }}</span></td><td class="small mut">{{ r.evidence }}</td></tr>{% endfor %}</table></div>

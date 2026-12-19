@@ -202,14 +202,14 @@ skills:
 # ---- web basics, networking, embedded/hardware (seen in candidate review)
 - {name: HTML, cat: web_basics, case: s, aliases: [HTML5]}
 - {name: CSS, cat: web_basics, case: s, aliases: [CSS3, XPath, CSS selectors]}
-- {name: TCP/IP, cat: network, case: s, aliases: [UDP, DNS, Ethernet, SFTP, FTP, Wi-Fi, WiFi, Bluetooth, BLE]}
+- {name: TCP/IP, cat: network, case: s, aliases: [UDP, DNS, Ethernet, SFTP, FTP, Wi-Fi, WiFi, Bluetooth, BLE, SSH, VPN, L2/L3, комп'ютерн~ мереж~, мережев~ протокол~, мережев~ технологі~, Computer networks, Networking]}
 - {name: UART, cat: embedded, case: s, aliases: [I2C, I²C, SPI, CAN bus, USB, JTAG, GPIO, MIPI]}
 - {name: Embedded platforms, cat: embedded, case: s, aliases: [RTOS, FreeRTOS, STM32, Raspberry Pi, Arduino, ArduPilot, PX4, ESP32, Embedded Linux, Firmware]}
 - {name: IoT, cat: embedded, case: s, aliases: [LoRaWAN, Zigbee, GSM, PLC]}
 - {name: MCP, cat: ai_usage, case: s, aliases: [Model Context Protocol, Playwright MCP]}
 - {name: Codex, cat: ai_usage, case: s, aliases: [Perplexity, Proxyman]}
 # ---- testing kinds
-- {name: Test automation, cat: testing_type, aliases: [Automation testing, Automated testing, Automated tests, QA automation, Test automation framework, автоматизац~ тестуванн~, автоматизован~ тестуванн~, автоматизован~ тест~, автотест~, автоматизац~ QA, автоматизац~ тест~]}
+- {name: Test automation, cat: testing_type, aliases: [Automation testing, Automated testing, Automated tests, QA automation, Test automation framework, автоматизац~ тестуванн~, автоматизован~ тестуванн~, автоматизован~ тест~, автотест~, автоматизац~ QA, автоматизац~ тест~, AQA, QAA, SDET, Software Development Engineer in Test, QA Automation Engineer]}
 - {name: Manual testing, cat: testing_type, aliases: [Manual QA, Manual tester, мануальн~ тестуванн~, мануальн~ тестувальник~, мануальн~ QA, ручн~ тестуванн~, ручн~ тестувальник~, ручное тестирование, мануальное тестирование]}
 - {name: Functional testing, cat: testing_type, aliases: [функціональн~ тестуванн~, functional tests]}
 - {name: Regression testing, cat: testing_type, aliases: [Regression tests, Regression suite, Regression, регресійн~ тестуванн~, регресійн~ тест~, регрес~ тестуванн~, regressions]}
@@ -218,7 +218,7 @@ skills:
 - {name: Integration testing, cat: testing_type, aliases: [Integration tests, інтеграційн~ тестуванн~, інтеграційн~ тест~]}
 - {name: Unit testing, cat: testing_type, aliases: [Unit tests, Unit test, юніт~ тест~, модульн~ тестуванн~]}
 - {name: E2E testing, cat: testing_type, aliases: [E2E, End to End, End-to-End testing, E2E tests, e2e-тест~, наскрізн~ тестуванн~]}
-- {name: API testing, cat: testing_type, aliases: [API tests, API automation, Backend testing, Service testing, тестуванн~ API, API тестуванн~, API тест~, тестуванн~ бекенд~, Web services testing]}
+- {name: API testing, cat: testing_type, aliases: [API tests, API automation, Backend testing, Service testing, тестуванн~ API, API тестуванн~, API тест~, тестуванн~ бекенд~, Web services testing, Back-end testing, Backend API]}
 - {name: UI testing, cat: testing_type, aliases: [UI tests, UI automation, GUI testing, Frontend testing, UI тестуванн~, тестуванн~ UI, тестуванн~ інтерфейс~]}
 - {name: Web testing, cat: testing_type, aliases: [Web application testing, Web app testing, веб-тестуванн~, тестуванн~ веб~, Website testing]}
 - {name: Mobile testing, cat: testing_type, aliases: [Mobile app testing, Mobile application testing, Mobile automation, тестуванн~ мобільн~, мобільн~ тестуванн~]}
@@ -234,7 +234,7 @@ skills:
 - {name: Contract testing, cat: testing_type, aliases: [Consumer-driven contract, Consumer driven contract]}
 - {name: Database testing, cat: testing_type, aliases: [DB testing, Data testing, Data validation, ETL testing, тестуванн~ баз даних, тестуванн~ БД]}
 - {name: Game testing, cat: testing_type, aliases: [Games testing, Gaming QA, ігрового тестуванн~, тестуванн~ ігор, тестуванн~ ігров~]}
-- {name: Embedded testing, cat: testing_type, aliases: [Hardware-in-the-loop, HIL, HITL, SIL, Firmware testing, тестуванн~ прошивк~, тестуванн~ ембедд~, Hardware testing]}
+- {name: Embedded testing, cat: testing_type, aliases: [Hardware-in-the-loop, HIL, HITL, SIL, Firmware testing, тестуванн~ прошивк~, тестуванн~ ембедд~, Hardware testing, Hardware testing, тестуванн~ пристро~, тестуванн~ девайс~, тестуванн~ електроніки, апаратн~ тестуванн~, апаратно-програмн~ тестуванн~, польов~ тестуванн~]}
 - {name: Chaos testing, cat: testing_type, aliases: [Chaos engineering]}
 - {name: Test design, cat: process, aliases: [Test design techniques, тест-дизайн, техніки тест-дизайну, техніки тестування, Equivalence partitioning, Boundary value, Boundary value analysis, граничних значень, класів еквівалентності, Pairwise, Decision table, State transition]}
 - {name: Test cases, cat: process, aliases: [Test case, Test scenarios, Test scenario, Test scripts, Test script, тест-кейс~, тест кейс~, тестов~ кейс~, тестов~ сценарі~, тестов~ випадк~, тестов~ сценарій, написання тестів, Test writing]}
@@ -246,7 +246,7 @@ skills:
 - {name: Code review, cat: process, aliases: [Code reviews, PR review, Pull request, Pull requests]}
 - {name: Release testing, cat: process, aliases: [Release management, Release testing, Release cycle, Release cycles, релізн~ тестуванн~, релізн~ процес~, Release candidate]}
 - {name: Root cause analysis, cat: process, aliases: [RCA, Root cause, Bug triage, Triage]}
-- {name: Debugging, cat: process, aliases: [Troubleshooting, Log analysis, Logs analysis, аналіз логів, Debug]}
+- {name: Debugging, cat: process, aliases: [Troubleshooting, Log analysis, Logs analysis, аналіз логів, Debug, робот~ з логами, читанн~ логів, Browser console, консол~ браузера]}
 - {name: Test coverage, cat: process, aliases: [Code coverage, Coverage analysis, Coverage metrics, Traceability matrix, Requirements traceability, покритт~ тестами, покритт~ тестуванн~]}
 - {name: Quality gates, cat: process, aliases: [Quality gate]}
 - {name: QA processes, cat: process, aliases: [QA process, Quality assurance processes, Test process, Test processes, Process improvement, QA strategy, Quality strategy, QA процес~, процес~ QA, процес~ тестуванн~]}
@@ -256,7 +256,7 @@ skills:
 - {name: Scrum, cat: methodology, aliases: [Sprint, Sprints, Sprint planning, Daily stand-up, Standup, Retrospective, Backlog grooming, Backlog refinement, спринт~]}
 - {name: Kanban, cat: methodology}
 - {name: Waterfall, cat: methodology}
-- {name: SDLC, cat: methodology, aliases: [Software Development Life Cycle, STLC, Software Testing Life Cycle, Software Development Lifecycle]}
+- {name: SDLC, cat: methodology, aliases: [Software Development Life Cycle, STLC, Software Testing Life Cycle, Software Development Lifecycle, життєв~ цикл~ ПЗ, життєв~ цикл~ розробки, життєв~ цикл~ тестуванн~, Software life cycle]}
 - {name: TDD, cat: methodology, aliases: [Test-driven development, Test driven development]}
 - {name: BDD methodology, cat: methodology, aliases: [BDD, Behaviour-driven, Behavior-driven, Behavior driven, Behaviour driven]}
 - {name: DevOps, cat: methodology, aliases: [DevSecOps, Dev Ops]}
@@ -274,3 +274,37 @@ skills:
 - {name: LLM, cat: ai_testing, case: s, aliases: [LLMs, Large Language Model, Large Language Models, LLM testing, LLM evaluation, LLM-based, Language models, Prompt injection, Hallucination, Hallucinations, Hallucination testing, Red teaming, Evals, AI evaluation, Model evaluation, Guardrails]}
 - {name: RAG, cat: ai_testing, case: s, aliases: [Retrieval-augmented generation, Retrieval augmented generation, Vector database, Vector DB, Embeddings], stop: ['RAG\s+(?:status|rating|report)', '(?i)red[ /,-]+amber']}
 - {name: Machine learning, cat: ml, aliases: [ML, ML models, ML model, Deep learning, Neural networks, Data science, MLOps, Model monitoring, Model validation, Data drift, Computer vision, OpenCV, NLP, PyTorch, TensorFlow, scikit-learn, Pandas, NumPy, Jupyter, машинн~ навчанн~, ML-модел~]}
+
+# ---- added after reviewing uncovered terms in the corpus texts (2026-12-19)
+- {name: Client-server architecture, cat: architecture, aliases: [Client-server, клієнт-серверн~ архітектур~, клієнт-серверн~, Client server architecture, Web architecture, Three-tier]}
+- {name: Testing theory, cat: process, aliases: [Testing fundamentals, Software testing fundamentals, Testing principles, Testing basics, Testing theory, Testing methodologies, Testing types, теорі~ тестуванн~, принцип~ тестуванн~, основ~ тестуванн~, методолог~ тестуванн~, вид~ тестуванн~, рівн~ тестуванн~, Seven principles of testing]}
+- {name: Risk-based testing, cat: testing_type, aliases: [Risk based testing, ризик-орієнтован~ тестуванн~]}
+- {name: Beta testing, cat: testing_type, aliases: [Beta test, Beta-testing, бета-тестуванн~, Closed beta, Open beta]}
+- {name: A/B testing, cat: testing_type, aliases: [AB testing, Split testing, A/B тест~, A/B experiments]}
+- {name: Field testing, cat: testing_type, aliases: [Field tests, польов~ випробуванн~, польов~ тест~, обліт~, Flight testing, льотн~ випробуванн~]}
+- {name: Databases, cat: database, aliases: [Database, Databases knowledge, RDBMS, Relational databases, SQL databases, бази даних, баз~ даних, реляційн~ БД, Data modelling, ERD]}
+- {name: NoSQL, cat: database, aliases: [Non-relational databases, Document databases]}
+- {name: ETL, cat: database, aliases: [Data pipelines, Data pipeline, Databricks, Airflow, Apache Spark, dbt, Snowflake, BigQuery, Data warehouse, DWH, OpenSearch]}
+- {name: Message brokers, cat: messaging, aliases: [Message broker, Message queue, Message queues, Queues, черг~ повідомлень, SQS, Azure Service Bus, ZeroMQ]}
+- {name: XML, cat: protocol, case: s, aliases: [XSD, XSLT, XPath queries]}
+- {name: Video streaming, cat: protocol, aliases: [WebRTC, RTSP, ONVIF, HLS, Video streaming, відеострімінг~, VMS, Video management systems]}
+- {name: Browsers, cat: web_basics, aliases: [Firefox, Safari, Mozilla Firefox, Microsoft Edge, DOM, WebView]}
+- {name: App stores, cat: mobile_tool, aliases: [Google Play, App Store, Play Console, App Store Connect, Google Play Console]}
+- {name: Test management tools, cat: test_management, aliases: [TMS, Test Management System, Test Management Systems, Test Management Tool, Test Management Tools, Testomatio, TestMo, Xray Cloud]}
+- {name: Mantis, cat: issue_tracking, case: s, aliases: [MantisBT]}
+- {name: Quality control, cat: process, aliases: [QC, QA/QC, Quality Control, контроль якості, контролю якості, QC engineer, ВТК]}
+- {name: Quality management systems, cat: compliance, aliases: [QMS, ISO 9001, IATF 16949, FMEA, PDCA, CAPA, SPC, TQM, 8D, Quality management, управлінн~ якістю, система менеджменту якості, ISO 13485, Six Sigma]}
+- {name: Regulatory compliance, cat: compliance, aliases: [HIPAA, PCI DSS, PCI-DSS, GDPR, SOC 2, SOC2, ISO 27001, EU MDR, MDR, FDA, IEC 62304, GxP, 21 CFR Part 11]}
+- {name: Offensive security, cat: security, aliases: [Red Team, Red Teaming activities, OSCP, OSWE, OSCE, CEH, Active Directory, MITRE ATT&CK, ATT&CK, CVSS, Metasploit, Nmap, Kali Linux, Bug bounty, Exploit development, Vulnerability assessment, Vulnerability scanning, Nessus, OWASP Top 10]}
+- {name: Electronics, cat: embedded, aliases: [електроніки, електроніка, електронн~ компонент~, Electronic components, схемотехнік~, принципов~ схем~, Schematics, Circuit design, PCB, радіотехнік~, Radio engineering, RF, RF-обладнанн~, SDR, IPC-A-610, SMT, Soldering, паяльн~, пайк~, аналогов~ схем~]}
+- {name: Measurement equipment, cat: embedded, aliases: [Oscilloscope, осцилограф~, Multimeter, мультиметр~, Logic analyzer, логічн~ аналізатор~, спектр~ аналізатор~, вимірювальн~ обладнанн~, вимірювальн~ прилад~, вимірювальн~ техніка, iPerf, Ixia, Lab equipment, лабораторн~ обладнанн~, ST-Link]}
+- {name: UAV, cat: embedded, aliases: [UAVs, БПЛА, БпЛА, FPV, Drone, Drones, дрон~, Betaflight, MAVLink, QGroundControl, Mission Planner, SITL, ELRS, Jetson, NVIDIA Jetson, автопілот~]}
+- {name: CRM / ERP, cat: business_systems, aliases: [CRM, ERP, CRM-систем~, ERP-систем~, Salesforce, SAP, 1C, 1С, Odoo, MES, Creatio, HubSpot, Microsoft Dynamics, Dynamics 365, Power Platform]}
+- {name: Spreadsheets, cat: office_tools, aliases: [Excel, MS Excel, Microsoft Excel, Google Sheets, Google Spreadsheets, Spreadsheets, MS Office, Microsoft Office, Google Workspace, Google Docs]}
+- {name: BI tools, cat: analytics, case: s, aliases: [Power BI, Tableau, Looker, Metabase, Business Intelligence, Redash, Superset]}
+- {name: Payments / banking, cat: domain_knowledge, aliases: [Payment gateway, Payment gateways, Payments, Payment system, Payment systems, платіжн~ систем~, платіжн~ сервіс~, платежів, платежі, Stripe, PayPal, Apple Pay, Google Pay, POS, касов~, еквайринг~, Acquiring, Fintech, Банкінг, Banking, Core banking]}
+- {name: Blockchain, cat: domain_knowledge, aliases: [Web3, Smart contracts, Smart contract, Solidity, Ethereum, DeFi, Crypto, Cryptocurrency, NFT, Hardhat, Truffle]}
+- {name: Game consoles, cat: domain_knowledge, aliases: [PlayStation, PS5, PS4, Xbox, Nintendo Switch, Game consoles, ігров~ консол~, Steam, Unity Test Framework, Game engines]}
+- {name: Frontend frameworks, cat: dev_framework, aliases: [Next.js, NextJS, Svelte, Redux, Webpack, Vite, ESLint, Tailwind]}
+- {name: Test libraries, cat: test_framework, aliases: [AssertJ, Pydantic, Hamcrest, FlaUI, WinAppDriver, Pywinauto, AutoIt, Faker, Testcontainers]}
+- {name: Slack, cat: collaboration, case: s, aliases: [Microsoft Teams, MS Teams, Miro]}

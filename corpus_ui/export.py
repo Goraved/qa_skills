@@ -1,0 +1,157 @@
+"""CSV export of the stored data for a period. The period is in UTC: `from` is 00:00 of that day, `to` is inclusive.
+
+Listing-level datasets cover listings ACTIVE in the period (first seen before its end, last seen on or after its
+start); raw_items, observations and query_runs are filtered by their own timestamps. Texts were redacted of e-mails and
+phone numbers when stored; this is still the raw layer of a third-party site: keep it for your own analysis.
+"""
+import csv
+import io
+import json
+from datetime import UTC, date, datetime, timedelta
+
+SOURCES = ("dou", "djinni", "robota")
+_FORMULA = ("=", "+", "-", "@")
+_LATEST_DICT = "(select dict_version from skill_dictionary_versions order by loaded_at desc limit 1)"
+_ACTIVE = ("l.first_seen_at < %(to)s and l.last_seen_at >= %(frm)s and (%(src)s::text[] is null "
+           "or l.source = any(%(src)s::text[]))")
+
+
+def parse_period(frm: str | None, to: str | None):
+    """-> (start, end_exclusive) as aware UTC datetimes, either may be None. Raises ValueError on a bad date."""
+    start = datetime.fromisoformat(frm).replace(tzinfo=UTC) if frm else None
+    end = (datetime.fromisoformat(to).replace(tzinfo=UTC) + timedelta(days=1)) if to else None
+    if start and end and start >= end:
+        raise ValueError("period start is after its end")
+    return start, end
+
+
+def cell(value):
+    """One CSV cell. Text starting with = + - @ gets a leading apostrophe so a spreadsheet does not run it as a formula."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, list | tuple | set | frozenset):
+        return "; ".join(str(v) for v in value)
+    if isinstance(value, dict):
+        value = json.dumps(value, ensure_ascii=False)
+    if isinstance(value, str) and value.startswith(_FORMULA):
+        return "'" + value
+    return value
+
+
+def to_csv(columns, rows) -> bytes:
+    out = io.StringIO()
+    out.write("﻿")   # BOM: spreadsheets otherwise read UTF-8 Ukrainian text as Latin-1
+    w = csv.writer(out)
+    w.writerow(columns)
+    for row in rows:
+        w.writerow([cell(v) for v in row])
+    return out.getvalue().encode("utf-8")
+
+
+def _sql(conn, query, start, end, sources):
+    cur = conn.execute(query, {"frm": start, "to": end or datetime(9999, 1, 1, tzinfo=UTC),
+                               "src": list(sources) if sources else None})
+    return [d.name for d in cur.description], cur.fetchall()
+
+
+def listings(conn, rows, start, end, sources):
+    cols = ["source", "external_id", "url", "title", "company", "group_id", "first_seen_at", "last_seen_at",
+            "published_at", "source_date_raw", "levels", "roles", "salary_usd_min", "salary_usd_max", "work_format",
+            "domain", "experience", "english", "views", "applications", "applications_window_days", "salary_level",
+            "skill_count", "skills", "qa_like", "text_source", "analysed"]
+    names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
+    out = []
+    for r in rows:
+        if (end and r["first_seen"] >= end) or (start and r["last_seen"] < start) \
+                or (sources and r["source"] not in sources):
+            continue
+        sal = r["salary"] or (None, None)
+        out.append((r["source"], r["id"], r["url"], r["title"], r["company"], r["group"], r["first_seen"], r["last_seen"],
+                    r["published"], r["source_date_raw"], [names[x] for x in r["levels"]], r["roles"], sal[0], sal[1],
+                    r["work_format"], r["domain"], r["experience"], r["english"], r["views"], r["applications"],
+                    r["window"], r["salary_level"], len(r["skills"]), sorted(r["skills"]), r["qa_like"],
+                    r["text_source"], r["analysed"]))
+    return cols, out
+
+
+_SKILLS_SQL = (
+    "select l.source, l.external_id, l.title, l.first_seen_at, l.last_seen_at, s.name as skill, s.category, v.section, "
+    "v.mentions, v.evidence, v.dict_version from vacancy_skills v join skills s using (skill_id) "
+    "join listings l on l.source = v.source and l.external_id = v.external_id and l.current_hash = v.content_hash "
+    f"where v.dict_version = {_LATEST_DICT} and {_ACTIVE} order by l.source, l.external_id, s.name, v.section"
+)
+_RAW_SQL = (
+    "select r.source, r.external_id, l.title, r.fetched_at, r.run_id, r.query_id, r.content_hash, r.raw_payload_hash, "
+    "r.redaction_version, r.redaction_count, r.payload from raw_items r "
+    "join listings l on l.source = r.source and l.external_id = r.external_id "
+    "where r.fetched_at >= %(frm)s and r.fetched_at < %(to)s and (%(src)s::text[] is null or r.source = any(%(src)s::text[])) "
+    "order by r.source, r.external_id, r.fetched_at"
+)
+_OBS_SQL = (
+    "select o.source, o.external_id, l.title, o.observed_at, o.run_id, o.query_id, o.views_raw, o.views, o.applications_raw, "
+    "o.applications, o.applications_window_days, o.salary_level, o.source_updated_raw, o.payload::text as payload "
+    "from vacancy_metric_observations o join listings l on l.source = o.source and l.external_id = o.external_id "
+    "where o.observed_at >= %(frm)s and o.observed_at < %(to)s and (%(src)s::text[] is null or o.source = any(%(src)s::text[])) "
+    "order by o.source, o.external_id, o.observed_at"
+)
+_GROUPS_SQL = (
+    "select g.match_run_id, g.group_id, g.source, g.external_id, l.title, l.first_seen_at, l.last_seen_at "
+    "from vacancy_match_groups g join listings l on l.source = g.source and l.external_id = g.external_id "
+    f"where g.match_run_id = (select match_run_id from vacancy_match_latest) and {_ACTIVE} "
+    "order by g.group_id, g.source, g.external_id"
+)
+_RUNS_SQL = (
+    "select q.run_id, q.query_id, sq.source, q.requested_at, q.http_status, q.response_count, q.source_limit, "
+    "q.is_saturated, q.coverage_status, q.error from query_runs q join source_queries sq using (query_id) "
+    "where q.requested_at >= %(frm)s and q.requested_at < %(to)s and (%(src)s::text[] is null or sq.source = any(%(src)s::text[])) "
+    "order by q.requested_at, q.id"
+)
+
+# name -> (title, what is inside, SQL; None = built from the loaded corpus in Python)
+DATASETS = {
+    "listings": (
+        "Оголошення",
+        ("Один рядок на оголошення, активне в періоді: компанія, група дедуплікації, рівень і роль з назви, зарплата в $, "
+         "формат, домен, останні перегляди й відгуки, список навичок."),
+        None),
+    "skills": (
+        "Навички (довгий формат)",
+        "Один рядок на оголошення × навичка × розділ тексту, із категорією, кількістю згадок і контекстом. Поточна версія словника.",
+        _SKILLS_SQL),
+    "raw_items": (
+        "Сирі тексти (усі версії)",
+        ("Усі збережені версії записів джерела: сирий XML або JSON (з видаленими email і телефонами), хеші, запуск, запит. "
+         "Фільтр за часом збирання."),
+        _RAW_SQL),
+    "observations": (
+        "Метрики за запуск",
+        ("Перегляди, відгуки (з форматом «за N днів»), рівень зарплати й дата robota на момент кожного запуску. "
+         "Фільтр за часом спостереження."),
+        _OBS_SQL),
+    "groups": (
+        "Групи дедуплікації",
+        "Оголошення з номером групи останнього запуску дедуплікації (канонічна вакансія, а не доведена кількість позицій).",
+        _GROUPS_SQL),
+    "query_runs": (
+        "Покриття збору",
+        "Кожен запит до джерела: статус, кількість записів, чи досягнуто ліміт, покриття. Для оцінки повноти даних за період.",
+        _RUNS_SQL),
+}
+
+
+def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None):
+    """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope."""
+    start = start or datetime(1970, 1, 1, tzinfo=UTC)
+    if name == "listings":
+        cols, rows = listings(conn, corpus_rows, start, end, sources)
+        keyed = cols.index("source"), cols.index("external_id")
+    else:
+        cols, rows = _sql(conn, DATASETS[name][2], start, end, sources)
+        keyed = (cols.index("source"), cols.index("external_id")) if "external_id" in cols else None
+    if qa_keys is not None and keyed:
+        rows = [r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys]
+    return cols, rows

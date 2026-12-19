@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Конкуренція{% endblock %}{% block body %}
+{% macro line(name, s) %}{% if s %}<tr><td>{{ name }}</td><td class="n">{{ s.n }}</td><td class="n">{{ s.views }}</td><td class="n">{{ s.applications }}</td><td class="n">{{ s.per100 }}</td></tr>{% endif %}{% endmacro %}
+<h1>Конкуренція на Djinni</h1><p class="mut">Перегляди й відгуки з карток списку. Відгуки «за 30 днів» і «за весь час» — різні величини, тому розбивки нижче беруть лише формат «за 30 днів» ({{ c.window.n if c.window else 0 }} оголошень). Відгуків на 100 переглядів — медіана по оголошеннях.</p>
+<div class="card"><table><tr><th></th><th class="n">оголошень</th><th class="n">перегляди</th><th class="n">відгуки</th><th class="n">на 100 пер.</th></tr>
+{{ line('усі з метриками', c.all) }}{{ line('відгуки за 30 днів', c.window) }}{{ line('відгуки за весь час', c.alltime) }}</table></div>
+<div class="grid">
+{% for title,rows in [('За рівнем у назві', c.by_level), ('За форматом роботи', c.by_format), ('За доменом', c.by_domain)] %}
+<div class="card"><h2 style="margin-top:0">{{ title }}</h2><p class="small mut">Лише групи з 4+ оголошень.</p><table><tr><th></th><th class="n">n</th><th class="n">перегляди</th><th class="n">відгуки</th><th class="n">на 100</th></tr>
+{% for r in rows %}{{ line(r.name, r) }}{% endfor %}</table></div>{% endfor %}</div>
+<div class="grid"><div class="card"><h2 style="margin-top:0">Найбільше відгуків</h2><table>{% for r in c.top %}<tr><td><a href="/vacancy/djinni/{{ r.id }}?scope={{ scope }}">{{ r.title[:44] }}</a><div class="small mut">{{ r.company }}</div></td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n">{{ r.per100 }}</td></tr>{% endfor %}</table></div>
+<div class="card"><h2 style="margin-top:0">Найменше відгуків при 100+ переглядах</h2><table>{% for r in c.quiet %}<tr><td><a href="/vacancy/djinni/{{ r.id }}?scope={{ scope }}">{{ r.title[:44] }}</a><div class="small mut">{{ r.company }}</div></td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n">{{ r.per100 }}</td></tr>{% endfor %}</table></div></div>
+<p class="small mut">Один знімок: це накопичені лічильники на день збору, а не швидкість. Динаміка з'явиться, коли набереться кілька днів спостережень.</p>
+{% endblock %}
