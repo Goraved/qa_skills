@@ -1,0 +1,38 @@
+name: collect
+
+on:
+  schedule:
+    # UTC, offset from the top of the hour: GitHub delays or drops scheduled runs at :00 under load
+    - cron: "17 4,11,18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-dev
+      - name: Collect (exit code 1 = unhealthy corpus, the run fails loudly)
+        run: uv run python -m collector.run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Derived tables follow the raw data; they are recomputed from stored texts, so a failure here loses nothing.
+      - name: Skills (only listing versions not yet analysed with the current dictionary)
+        run: uv run python -m collector.skills
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Deduplication (a new append-only match run)
+        run: uv run python -m collector.dedup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

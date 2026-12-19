@@ -1,0 +1,25 @@
+name: health
+
+on:
+  schedule:
+    # UTC, offset minutes; runs ~2 h after the collect slots so a failed collect is noticed the same day
+    - cron: "43 7,21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-dev
+      - name: Fail loudly when the corpus is stale or degraded
+        run: uv run python -m collector.health
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

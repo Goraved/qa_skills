@@ -1,12 +1,43 @@
 # QA Skills
-Pet project to gather all vacancies from Dou.ua, analyze them and make statistics by skills 
 
-## How it works
-* Open jobs.dou.ua;
-* Get all QA vacantion links;
-* Parse info;
-* Find predefined keyword skills in the parsed vacancies;
-* Display analytics by (skill, position, way)
+A daily-collected corpus of QA/SDET vacancies from Ukrainian job sites, stored in Postgres (Neon), with a local analytics UI
+and exports. Skills are found by a hand-maintained dictionary with a quoted piece of evidence for every match; no LLM is involved.
 
-## Link
-https://qa-skills.herokuapp.com/
+## Layout
+
+| Path | What it is |
+|---|---|
+| `collector/` | Daily collection (DOU, Djinni, robota.ua), skill extraction, deduplication, health check. |
+| `migrations/` | Plain SQL migrations applied by the collector. |
+| `corpus_ui/` | Flask analytics UI: dashboard, analysis pages, CSV/ZIP export, PDF report. |
+| `public/` | Static files (CSS, JS, favicon); Vercel serves this folder from its CDN. |
+| `app.py` | Entrypoint for Vercel (`from corpus_ui.app import app`). |
+| `.github/workflows/` | `tests` (every PR), `collect` (3 times a day), `health` (twice a day). |
+
+## Run locally
+
+```bash
+uv sync && uv run pre-commit install   # .venv from uv.lock, then the git hooks
+export DATABASE_URL=...            # a Postgres URL; never commit it
+uv run python -m collector.run  # one collection pass
+uv run python -m corpus_ui      # UI on http://127.0.0.1:5055
+uv run python .pre-commit-scripts/run_tests.py   # starts a throwaway Postgres itself (needs initdb on PATH) or uses TEST_DATABASE_URL
+```
+
+Every commit runs the hooks in `.pre-commit-config.yaml`: no direct commit or push to `master`/`main`/`dev`, `uv.lock` in sync with `pyproject.toml` and `requirements.txt` (which Vercel reads) exported from it, Python AST check, ruff lint and format, djLint on the templates and the whole test suite on a real Postgres (it never skips). `--no-verify` is the emergency bypass.
+
+Dependencies live in `pyproject.toml` and are locked in `uv.lock`: add one with `uv add <pkg>` (dev tools with `uv add --dev <pkg>`). The hook re-exports `requirements.txt` for Vercel; never edit it by hand.
+
+## Deploy (Vercel)
+
+Import the repository with the Flask preset and the repository root as the root directory. Set two environment variables:
+
+- `DATABASE_URL`: the Postgres URL (mark it Sensitive).
+- `UI_PASSWORD`: the site holds raw vacancy texts, so it is private. It asks for HTTP Basic auth with this password (any user name),
+  and answers 503 on Vercel when the password is not set.
+
+CSV and ZIP exports are streamed from server-side database cursors, so their size is not limited by Vercel's 4.5 MB response cap.
+
+## The previous version
+
+The original Flask/MySQL site that counted skills on jobs.dou.ua is kept as it was in the `legacy` branch.

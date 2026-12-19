@@ -1,0 +1,466 @@
+"""CSV export of the stored data for a period. The period is in UTC: `from` is 00:00 of that day, `to` is inclusive.
+
+Listing-level datasets cover listings ACTIVE in the period (first seen before its end, last seen on or after its
+start); raw_items, observations and query_runs are filtered by their own timestamps. Texts were redacted of e-mails and
+phone numbers when stored; this is still the raw layer of a third-party site: keep it for your own analysis.
+"""
+
+import csv
+import io
+import itertools
+import json
+import zipfile
+from datetime import UTC, date, datetime, timedelta
+
+from corpus_ui import stats
+
+SOURCES = ("dou", "djinni", "robota")
+_cursor_ids = itertools.count()
+_FORMULA = ("=", "+", "-", "@")
+_LATEST_DICT = "(select dict_version from skill_dictionary_versions order by loaded_at desc limit 1)"
+_ACTIVE = (
+    "l.first_seen_at < %(to)s and l.last_seen_at >= %(frm)s and (%(src)s::text[] is null "
+    "or l.source = any(%(src)s::text[]))"
+)
+
+
+def parse_period(frm: str | None, to: str | None):
+    """-> (start, end_exclusive) as aware UTC datetimes, either may be None. Raises ValueError on a bad date."""
+    start = datetime.fromisoformat(frm).replace(tzinfo=UTC) if frm else None
+    end = (datetime.fromisoformat(to).replace(tzinfo=UTC) + timedelta(days=1)) if to else None
+    if start and end and start >= end:
+        raise ValueError("period start is after its end")
+    return start, end
+
+
+def cell(value):
+    """One CSV cell. Text starting with = + - @ gets a leading apostrophe so a spreadsheet does not run it as a formula."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, list | tuple | set | frozenset):
+        return "; ".join(str(v) for v in value)
+    if isinstance(value, dict):
+        value = json.dumps(value, ensure_ascii=False)
+    if isinstance(value, str) and value.startswith(_FORMULA):
+        return "'" + value
+    return value
+
+
+def csv_chunks(columns, rows, size=65536):
+    """The CSV as byte chunks of about `size` characters, so a large export never sits in memory whole."""
+    out = io.StringIO()
+    out.write("﻿")  # BOM: spreadsheets otherwise read UTF-8 Ukrainian text as Latin-1
+    w = csv.writer(out)
+    w.writerow(columns)
+    for row in rows:
+        w.writerow([cell(v) for v in row])
+        if out.tell() >= size:
+            yield out.getvalue().encode("utf-8")
+            out.seek(0)
+            out.truncate()
+    yield out.getvalue().encode("utf-8")
+
+
+def to_csv(columns, rows) -> bytes:
+    return b"".join(csv_chunks(columns, rows))
+
+
+def _sql(conn, query, start, end, sources, stream=False):
+    params = {"frm": start, "to": end or datetime(9999, 1, 1, tzinfo=UTC), "src": list(sources) if sources else None}
+    if not stream:
+        cur = conn.execute(query, params)
+        return [d.name for d in cur.description], cur.fetchall()
+    cur = conn.cursor(
+        name=f"export_{next(_cursor_ids)}"
+    )  # server-side cursor: rows arrive in batches, memory stays flat
+    cur.itersize = 500
+    cur.execute(query, params)
+    return [d.name for d in cur.description], _drain(cur)
+
+
+def _drain(cur):
+    try:
+        yield from cur
+    finally:
+        cur.close()
+
+
+def listings(conn, rows, start, end, sources):
+    cols = [
+        "source",
+        "external_id",
+        "url",
+        "title",
+        "company",
+        "group_id",
+        "first_seen_at",
+        "last_seen_at",
+        "published_at",
+        "source_date_raw",
+        "levels",
+        "roles",
+        "salary_usd_min",
+        "salary_usd_max",
+        "work_format",
+        "domain",
+        "experience",
+        "english",
+        "views",
+        "applications",
+        "applications_window_days",
+        "salary_level",
+        "skill_count",
+        "skills",
+        "qa_like",
+        "text_source",
+        "analysed",
+    ]
+    names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
+    out = []
+    for r in stats.filter_period(rows, start, end):
+        if sources and r["source"] not in sources:
+            continue
+        sal = r["salary"] or (None, None)
+        out.append(
+            (
+                r["source"],
+                r["id"],
+                r["url"],
+                r["title"],
+                r["company"],
+                r["group"],
+                r["first_seen"],
+                r["last_seen"],
+                r["published"],
+                r["source_date_raw"],
+                [names[x] for x in r["levels"]],
+                r["roles"],
+                sal[0],
+                sal[1],
+                r["work_format"],
+                r["domain"],
+                r["experience"],
+                r["english"],
+                r["views"],
+                r["applications"],
+                r["window"],
+                r["salary_level"],
+                len(r["skills"]),
+                sorted(r["skills"]),
+                r["qa_like"],
+                r["text_source"],
+                r["analysed"],
+            )
+        )
+    return cols, out
+
+
+_SKILLS_SQL = (
+    "select l.source, l.external_id, l.title, l.first_seen_at, l.last_seen_at, s.name as skill, s.category, v.section, "
+    "v.mentions, v.evidence, v.dict_version from vacancy_skills v join skills s using (skill_id) "
+    "join listings l on l.source = v.source and l.external_id = v.external_id and l.current_hash = v.content_hash "
+    f"where v.dict_version = {_LATEST_DICT} and {_ACTIVE} order by l.source, l.external_id, s.name, v.section"
+)
+_RAW_SQL = (
+    "select r.source, r.external_id, l.title, r.fetched_at, r.run_id, r.query_id, r.content_hash, r.raw_payload_hash, "
+    "r.redaction_version, r.redaction_count, r.payload from raw_items r "
+    "join listings l on l.source = r.source and l.external_id = r.external_id "
+    "where r.fetched_at >= %(frm)s and r.fetched_at < %(to)s and (%(src)s::text[] is null or r.source = any(%(src)s::text[])) "
+    "order by r.source, r.external_id, r.fetched_at"
+)
+_OBS_SQL = (
+    "select o.source, o.external_id, l.title, o.observed_at, o.run_id, o.query_id, o.views_raw, o.views, o.applications_raw, "
+    "o.applications, o.applications_window_days, o.salary_level, o.source_updated_raw, o.payload::text as payload "
+    "from vacancy_metric_observations o join listings l on l.source = o.source and l.external_id = o.external_id "
+    "where o.observed_at >= %(frm)s and o.observed_at < %(to)s and (%(src)s::text[] is null or o.source = any(%(src)s::text[])) "
+    "order by o.source, o.external_id, o.observed_at"
+)
+_GROUPS_SQL = (
+    "select g.match_run_id, g.group_id, g.source, g.external_id, l.title, l.first_seen_at, l.last_seen_at "
+    "from vacancy_match_groups g join listings l on l.source = g.source and l.external_id = g.external_id "
+    f"where g.match_run_id = (select match_run_id from vacancy_match_latest) and {_ACTIVE} "
+    "order by g.group_id, g.source, g.external_id"
+)
+_RUNS_SQL = (
+    "select q.run_id, q.query_id, sq.source, q.requested_at, q.http_status, q.response_count, q.source_limit, "
+    "q.is_saturated, q.coverage_status, q.error from query_runs q join source_queries sq using (query_id) "
+    "where q.requested_at >= %(frm)s and q.requested_at < %(to)s and (%(src)s::text[] is null or sq.source = any(%(src)s::text[])) "
+    "order by q.requested_at, q.id"
+)
+
+# name -> (title, what is inside, SQL; None = built from the loaded corpus in Python)
+DATASETS = {
+    "listings": (
+        "Оголошення",
+        (
+            "Один рядок на оголошення, активне в періоді: компанія, група дедуплікації, рівень і роль з назви, зарплата в $, "
+            "формат, домен, останні перегляди й відгуки, список навичок."
+        ),
+        None,
+    ),
+    "skills": (
+        "Навички (довгий формат)",
+        "Один рядок на оголошення × навичка × розділ тексту, із категорією, кількістю згадок і контекстом. Поточна версія словника.",
+        _SKILLS_SQL,
+    ),
+    "raw_items": (
+        "Сирі тексти (усі версії)",
+        (
+            "Усі збережені версії записів джерела: сирий XML або JSON (з видаленими email і телефонами), хеші, запуск, запит. "
+            "Фільтр за часом збирання."
+        ),
+        _RAW_SQL,
+    ),
+    "observations": (
+        "Метрики за запуск",
+        (
+            "Перегляди, відгуки (з форматом «за N днів»), рівень зарплати й дата robota на момент кожного запуску. "
+            "Фільтр за часом спостереження."
+        ),
+        _OBS_SQL,
+    ),
+    "groups": (
+        "Групи дедуплікації",
+        "Оголошення з номером групи останнього запуску дедуплікації (канонічна вакансія, а не доведена кількість позицій).",
+        _GROUPS_SQL,
+    ),
+    "query_runs": (
+        "Покриття збору",
+        "Кожен запит до джерела: статус, кількість записів, чи досягнуто ліміт, покриття. Для оцінки повноти даних за період.",
+        _RUNS_SQL,
+    ),
+}
+
+
+def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=False):
+    """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope.
+    With `stream` the rows are a lazy iterator over a server-side cursor; the caller must stay inside the transaction."""
+    start = start or datetime(1970, 1, 1, tzinfo=UTC)
+    if name == "listings":
+        cols, rows = listings(conn, corpus_rows, start, end, sources)
+        keyed = cols.index("source"), cols.index("external_id")
+    else:
+        cols, rows = _sql(conn, DATASETS[name][2], start, end, sources, stream)
+        keyed = (cols.index("source"), cols.index("external_id")) if "external_id" in cols else None
+    if qa_keys is not None and keyed:
+        pick = (r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys)
+        rows = pick if stream else list(pick)
+    return cols, rows
+
+
+def count(conn, name, corpus_rows, start, end, sources, qa_keys=None):
+    """Rows of a dataset without pulling its texts: SQL datasets keyed by listing send only (source, external_id)."""
+    query = DATASETS[name][2]
+    if query is None:
+        return len(dataset(conn, name, corpus_rows, start, end, sources, qa_keys)[1])
+    start = start or datetime(1970, 1, 1, tzinfo=UTC)
+    if "external_id" not in query:
+        return _sql(conn, f"select count(*) as n from ({query}) q", start, end, sources)[1][0][0]
+    rows = _sql(conn, f"select source, external_id from ({query}) q", start, end, sources)[1]
+    return sum(1 for s, e in rows if qa_keys is None or (s, e) in qa_keys)
+
+
+# ------------------------------------------------- the tables shown on the analytics pages, one CSV each
+def _skills_table(rows):
+    t = stats.skill_table(rows)
+    cols = ["skill", "category", "groups", "pct_of_groups", *stats.SOURCES]
+    return cols, [
+        (r["skill"], r["category"], r["groups"], r["pct"], *(r["by_source"].get(s, 0) for s in stats.SOURCES))
+        for r in t["rows"]
+    ]
+
+
+def _levels_table(rows):
+    t = stats.skills_by_level(rows, top=10**6)
+    cols = ["skill", "category", "pct_all", *(f"{name}_{k}" for name, _n in t["levels"] for k in ("groups", "pct"))]
+    return cols, [
+        (r["skill"], r["category"], r["pct"], *(v for c in r["cells"] for v in (c["n"], c["pct"]))) for r in t["rows"]
+    ]
+
+
+def _stack_matrix(rows):
+    s = stats.stacks(rows)
+    return (
+        ["framework", "groups_with_automation", *s["languages"]],
+        [(m["framework"], m["total"], *m["cells"]) for m in s["matrix"]],
+    )
+
+
+def _skill_pairs(rows):
+    return ["pair", "groups", "pct_of_groups"], [(p["pair"], p["n"], p["pct"]) for p in stats.stacks(rows)["pairs"]]
+
+
+def _ai_levels(rows):
+    a = stats.ai(rows)
+    return ["level", "groups", "pct_with_ai"], [(x["level"], x["n"], x["pct"]) for x in a["levels"]]
+
+
+def _companies_table(rows):
+    return (
+        ["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views"],
+        [
+            (c["company"], c["groups"], c["listings"], c["sources"], c["domain"], c["levels"], c["top"], c["views"])
+            for c in stats.companies(rows, 10**6)
+        ],
+    )
+
+
+def _competition_table(rows):
+    c = stats.competition(rows)
+    out = [("all", "all", *(c["all"][k] for k in ("n", "views", "applications", "per100")))] if c["all"] else []
+    for dim in ("by_level", "by_format", "by_domain"):
+        out += [(dim[3:], x["name"], x["n"], x["views"], x["applications"], x["per100"]) for x in c[dim]]
+    return [
+        "dimension",
+        "name",
+        "listings",
+        "median_views",
+        "median_applications_30d",
+        "applications_per_100_views",
+    ], out
+
+
+def _market_table(rows):
+    m = stats.market(rows)
+    out = []
+    for dim in ("levels", "roles", "companies", "work_format", "domain", "experience", "english"):
+        out += [(dim, x["name"], x["n"], x["pct"]) for x in m[dim]]
+    return ["dimension", "name", "count", "pct"], out
+
+
+def _quality_table(rows):
+    q = stats.quality(rows)
+    return (
+        [
+            "source",
+            "listings",
+            "pct_company",
+            "pct_level",
+            "pct_salary",
+            "pct_skills",
+            "avg_skills",
+            "first_seen",
+            "last_seen",
+        ],
+        [
+            (
+                s["source"],
+                s["n"],
+                s["company"],
+                s["level"],
+                s["salary"],
+                s["skills"],
+                s["avg_skills"],
+                s["first_seen"],
+                s["last_seen"],
+            )
+            for s in q["per_source"]
+        ],
+    )
+
+
+def _insights_table(rows):
+    return (
+        ["key", "value", "label", "text", "numerator", "denominator", "caveat"],
+        [(i["key"], i["value"], i["label"], i["text"], i["n"], i["of"], i["caveat"]) for i in stats.insights(rows)],
+    )
+
+
+TABLES = {
+    "insights": _insights_table,
+    "skills": _skills_table,
+    "levels": _levels_table,
+    "stack_matrix": _stack_matrix,
+    "skill_pairs": _skill_pairs,
+    "ai_levels": _ai_levels,
+    "companies": _companies_table,
+    "competition": _competition_table,
+    "market": _market_table,
+    "quality": _quality_table,
+}
+
+
+def table_csv(name, rows):
+    return to_csv(*TABLES[name](rows))
+
+
+class _Sink(io.RawIOBase):
+    """A write-only buffer that cannot seek: ZipFile then writes entries as a stream (with data descriptors), and the
+    caller hands out whatever was written so far."""
+
+    def __init__(self):
+        self.parts, self.pos = [], 0
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.parts.append(bytes(b))
+        self.pos += len(b)
+        return len(b)
+
+    def tell(self):
+        return self.pos
+
+    def drain(self):
+        data, self.parts = b"".join(self.parts), []
+        return data
+
+
+def _counted(rows, counts, key):
+    for r in rows:
+        counts[key] += 1
+        yield r
+
+
+def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
+    """Everything for the period as one zip, produced as byte chunks: the six raw datasets (read through server-side
+    cursors), the analytics tables and a README with the row counts."""
+    scoped = [
+        r
+        for r in stats.filter_period(corpus_rows, start, end)
+        if (not sources or r["source"] in sources) and (qa_keys is None or (r["source"], r["id"]) in qa_keys)
+    ]
+    sink, counts = _Sink(), {}
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in DATASETS:
+            cols, rows = dataset(conn, name, corpus_rows, start, end, sources, qa_keys, stream=True)
+            counts[key := f"raw/{name}.csv"] = 0
+            with z.open(key, "w") as f:
+                for chunk in csv_chunks(cols, _counted(rows, counts, key)):
+                    f.write(chunk)
+                    if data := sink.drain():
+                        yield data
+        for name, build in TABLES.items():
+            cols, rows = build(scoped)
+            counts[f"analytics/{name}.csv"] = len(rows)
+            z.writestr(f"analytics/{name}.csv", to_csv(cols, rows))
+        z.writestr("README.txt", readme(meta, counts))
+    yield sink.drain()
+
+
+def readme(meta, counts):
+    lines = [
+        "QA SKILLS: вивантаження даних",
+        f"Сформовано: {meta['generated']}",
+        f"Період (UTC): {meta['period']}",
+        f"Вибірка: {meta['scope']}; джерела: {meta['sources']}",
+        f"Словник навичок: {meta['dict']}; дедуплікація: {meta['dedup']}",
+        "",
+        "raw/ — сирі набори з бази (оголошення, навички з доказами, тексти, метрики, групи дедуплікації, покриття збору).",
+        "analytics/ — таблиці зі сторінок сайту за той самий період і вибірку.",
+        "",
+        "Примітки:",
+        "- Оголошення «в періоді» — активні: вперше побачені до кінця періоду й востаннє після його початку.",
+        "- Перегляди й відгуки — останні значення, а не значення за період. Відгуки Djinni «за 30 днів» і «за весь час» різні величини.",
+        "- Група дедуплікації — одна канонічна вакансія між джерелами; правила консервативні.",
+        "- Навички знайдено словником без LLM; частка згадок у тексті не дорівнює доведеній вимозі.",
+        "- Сирі тексти очищено від email і телефонів, але це чужий контент: для власного аналізу.",
+        "",
+        "Рядків у файлах:",
+    ]
+    return "\n".join(lines + [f"  {k}: {v}" for k, v in counts.items()]) + "\n"

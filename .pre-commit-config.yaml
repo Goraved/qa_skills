@@ -1,0 +1,58 @@
+default_install_hook_types: [ pre-commit, pre-merge-commit, pre-push ]
+
+repos:
+  - repo: local
+    hooks:
+      - id: forbid-protected-branch-commit
+        name: Forbid direct commit/merge to master/main/dev
+        entry: .venv/bin/python3 .pre-commit-scripts/forbid_protected_branch.py commit
+        language: system
+        stages: [ pre-commit, pre-merge-commit ]
+        always_run: true
+        pass_filenames: false
+
+      - id: forbid-protected-branch-push
+        name: Forbid direct push to master/main/dev
+        entry: .venv/bin/python3 .pre-commit-scripts/forbid_protected_branch.py push
+        language: system
+        stages: [ pre-push ]
+        always_run: true
+        pass_filenames: false
+
+      - id: pytest
+        name: Run tests (real Postgres, never skipped)
+        entry: .venv/bin/python3 .pre-commit-scripts/run_tests.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 0.14.0
+    hooks:
+      # uv.lock must match pyproject.toml, and requirements.txt (read by Vercel) must match uv.lock.
+      - id: uv-lock
+      - id: uv-export
+        args: [ --no-dev, --no-hashes, --no-emit-project, --output-file=requirements.txt ]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Verify Python files are parseable (compilable).
+      - id: check-ast
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      # Run the linter.
+      - id: ruff
+        args: [ --fix ]
+      # Run the formatter.
+      - id: ruff-format
+
+  - repo: https://github.com/Riverside-Healthcare/djLint
+    rev: v1.54.9
+    hooks:
+      - id: djlint-jinja
+        # the hook selects only *.jinja by default; our templates are *.html
+        types_or: [ html, jinja ]
+        args: [ --lint ]

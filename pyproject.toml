@@ -1,0 +1,34 @@
+[project]
+name = "qa-skills"
+version = "0.1.0"
+description = "Daily corpus of QA/SDET vacancies with market analytics"
+requires-python = ">=3.15"
+dependencies = [
+    "certifi",
+    "defusedxml>=0.7",
+    "flask>=3",
+    "psycopg[binary]>=3.2",
+    "pyyaml>=6",
+    "reportlab>=4",
+]
+
+[dependency-groups]
+dev = [
+    "djlint==1.54.9",  # same version as the djLint hook in .pre-commit-config.yaml
+    "pre-commit",
+    "pytest",
+    "ruff==0.17.8",  # same version as the ruff hook in .pre-commit-config.yaml
+]
+
+[tool.uv]
+package = false  # an application, not a library: nothing to build or install
+
+[tool.ruff]
+line-length = 120
+
+[tool.djlint]
+profile = "jinja"
+# J018: internal links stay plain paths, the nav carries scope and period in the query string.
+# H021: the only inline styles left carry data-driven values (bar widths, heat-map custom properties); a test
+# keeps static ones out.
+ignore = "J018,H021"
