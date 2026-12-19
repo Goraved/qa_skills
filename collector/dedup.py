@@ -55,6 +55,7 @@ class Facts:
     title_tokens: frozenset
     shingles: frozenset
     first_seen: object = None
+    company_name: str | None = None   # as shown by the source, for reports
     key: tuple = field(init=False)
 
     def __post_init__(self):
@@ -167,7 +168,7 @@ def load_facts(conn) -> list[Facts]:
         text, _src = choose_text(payload, detail.get("description") if detail else None)
         levels, roles, tokens = title_facts(title or "", name)
         out.append(Facts(source, ext, title or "", company_key(name), levels, roles, tokens,
-                         shingle_set(text, PARAMS["shingle_words"]), first_seen))
+                         shingle_set(text, PARAMS["shingle_words"]), first_seen, name))
     return out
 
 

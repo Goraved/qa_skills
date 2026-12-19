@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block title %}Огляд{% endblock %}{% block body %}
+<h1>Корпус вакансій</h1>
+<p class="mut">Знімок із Postgres. Дедуплікація <b>{{ c.match[1] if c.match else '—' }}</b> (запуск {{ c.match[0] if c.match else '—' }}),
+словник навичок <b>{{ c.dict[0] if c.dict else '—' }}</b> ({{ c.dict[1] if c.dict else 0 }} навичок).
+{% if qa_only %}Показано QA-подібні: назва містить QA/test/quality і знайдено ≥2 навичок словника; для оголошень лише з коротким уривком тексту (частина robota.ua) досить чіткої QA-назви. Це евристика, а не класифікація ролі.
+У корпусі всього {{ everything.listings }} оголошень.{% else %}Показано всі оголошення корпусу.{% endif %}</p>
+<div class="kpi">
+ <div><b>{{ o.listings }}</b>оголошень</div><div><b>{{ o.groups }}</b>груп (дедуплікація)</div>
+ <div><b>{{ o.cross_groups }}</b>груп у 2+ джерелах</div>
+</div>
+<h2>Джерела</h2>
+<div class="card"><table><tr><th>джерело</th><th class="n">оголошень</th><th class="n">з навичками</th><th class="n">спільних з іншим джерелом</th><th class="n">не проаналізовано</th></tr>
+{% for s in o.per_source %}<tr><td>{{ s.source }}</td><td class="n">{{ s.listings }}</td><td class="n">{{ s.with_skills }}</td>
+<td class="n">{{ s.shared }} ({{ s.shared_pct }}%)</td><td class="n {{ 'warn' if s.unanalysed }}">{{ s.unanalysed }}</td></tr>{% endfor %}</table>
+<p class="small mut">«Спільне» — оголошення, що потрапило в групу з іншого джерела за правилами dedup_v1; це не частка ринку.
+{% if o.per_source|sum(attribute='unanalysed') %}<span class="warn">Є оголошення без аналізу навичок: запусти <code>python -m collector.skills</code> і <code>python -m collector.dedup</code>.</span>{% endif %}</p></div>
+<h2>Останні запуски збору</h2>
+<div class="card"><table><tr><th>#</th><th>запуск</th><th>старт</th><th>статус</th><th class="n">побачено</th></tr>
+{% for r in c.runs %}<tr><td>{{ r[0] }}</td><td>{{ r[1] }}</td><td>{{ r[2].strftime('%d.%m %H:%M') }}</td>
+<td class="{{ 'ok' if r[4]=='ok' else 'bad' if r[4]=='failed' else 'warn' }}">{{ r[4] }}</td><td class="n">{{ r[5] }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

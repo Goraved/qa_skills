@@ -26,3 +26,12 @@ jobs:
         run: python -m collector.run
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Derived tables follow the raw data; they are recomputed from stored texts, so a failure here loses nothing.
+      - name: Skills (only listing versions not yet analysed with the current dictionary)
+        run: python -m collector.skills
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Deduplication (a new append-only match run)
+        run: python -m collector.dedup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

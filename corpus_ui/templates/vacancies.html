@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}Вакансії{% endblock %}{% block body %}
+<h1>Вакансії</h1>
+<form class="f" method="get"><input type="hidden" name="scope" value="{{ scope }}">
+<input name="q" value="{{ q }}" placeholder="назва або компанія"><select name="source" onchange="this.form.submit()">
+<option value="">усі джерела</option>{% for s in ['dou','djinni','robota'] %}<option {{ 'selected' if s==source }}>{{ s }}</option>{% endfor %}</select><button>шукати</button></form>
+<p class="mut">{{ total }} знайдено{% if total>rows|length %}, показано {{ rows|length }}{% endif %}.</p>
+<div class="card"><table><tr><th>джерело</th><th>назва</th><th>компанія</th><th class="n">навичок</th><th>вперше побачено</th></tr>
+{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}?scope={{ scope }}">{{ r.title[:80] }}</a></td><td>{{ r.company }}</td>
+<td class="n">{{ r.skills|length }}</td><td class="mut">{{ r.first_seen.strftime('%d.%m %H:%M') }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

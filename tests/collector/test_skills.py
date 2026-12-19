@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from collector import db
 from collector.config import Query, Source
@@ -112,6 +113,23 @@ def test_listing_without_skills_is_still_recorded_as_analysed(conn, tmp_path):
     stats = analyze(conn, small_dictionary(tmp_path, "Python"))
     assert stats["analyzed"] == 1 and stats["with_skills"] == 0
     assert conn.execute("select skills_found, text_source from vacancy_text_analysis").fetchone() == (0, "feed")
+
+
+def test_snippet_analysis_is_redone_when_the_full_description_arrives(conn, tmp_path):
+    collected(conn, "<p>x</p>")
+    conn.execute("update raw_items set payload = %s", (json.dumps({"title": "QA", "shortDescription": "cut off"}),))
+    conn.commit()
+    d = small_dictionary(tmp_path, "Python")
+    assert analyze(conn, d)["analyzed"] == 1
+    assert conn.execute("select text_source, skills_found from vacancy_text_analysis").fetchone() == ("snippet", 0)
+    assert analyze(conn, d)["analyzed"] == 0     # still only the snippet: nothing new to do
+    conn.execute("insert into listing_details(source, external_id, for_content_hash, payload) "
+                 "select source, external_id, current_hash, %s from listings", (Jsonb({"description": "We use Python daily"}),))
+    conn.commit()
+    assert analyze(conn, d)["analyzed"] == 1
+    assert conn.execute("select text_source, skills_found from vacancy_text_analysis").fetchone() == ("detail", 1)
+    assert conn.execute("select count(*) from vacancy_skills").fetchone()[0] == 1
+    assert analyze(conn, d)["analyzed"] == 0
 
 
 def test_removed_skill_is_deactivated_not_deleted(conn, tmp_path):

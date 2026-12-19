@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block title %}Ринок{% endblock %}{% block body %}
+{% macro tbl(rows, total) %}<table>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.pct }}%</td>
+<td><div class="track"><div class="bar" style="width:{{ r.pct }}%"></div></div></td></tr>{% endfor %}</table>{% endmacro %}
+<h1>Ринок</h1><p class="mut">Груп у вибірці: <b>{{ m.total }}</b>. Рівень і роль беруться лише з назви, тож «не вказано» — велика частка. Поля Djinni (формат, домен, досвід) є лише у Djinni-оголошень ({{ m.djinni_listings }}).</p>
+<div class="grid">
+<div class="card"><h2 style="margin-top:0">Рівень у назві (групи)</h2>{{ tbl(m.levels, m.total) }}</div>
+<div class="card"><h2 style="margin-top:0">Роль у назві (групи)</h2>{{ tbl(m.roles, m.total) }}</div>
+<div class="card"><h2 style="margin-top:0">Формат роботи (Djinni)</h2>{{ tbl(m.work_format, m.djinni_listings) }}</div>
+<div class="card"><h2 style="margin-top:0">Домен (Djinni)</h2>{{ tbl(m.domain, m.djinni_listings) }}</div>
+<div class="card"><h2 style="margin-top:0">Досвід (Djinni)</h2>{{ tbl(m.experience, m.djinni_listings) }}</div>
+<div class="card"><h2 style="margin-top:0">Англійська (Djinni)</h2>{{ tbl(m.english, m.djinni_listings) }}</div>
+<div class="card"><h2 style="margin-top:0">Компанії з найбільшою кількістю груп</h2>{{ tbl(m.companies, m.total) }}</div>
+<div class="card"><h2 style="margin-top:0">Зарплата в $ за рівнем (лише вказана в назві/картці)</h2>
+<table><tr><th>рівень</th><th class="n">вакансій</th><th class="n">медіана</th><th class="n">мін</th><th class="n">макс</th></tr>
+{% for s in m.salary %}<tr><td>{{ s.level }}</td><td class="n">{{ s.n }}</td><td class="n">${{ s.median }}</td><td class="n">${{ s.low }}</td><td class="n">${{ s.high }}</td></tr>{% endfor %}</table>
+<p class="small mut">Покриття: {% for s,(n,t) in m.salary_cover.items() %}{{ s }} {{ n }}/{{ t }}{% if not loop.last %}, {% endif %}{% endfor %}.
+Читається лише «$» із назви; зарплата robota.ua без валюти не показується; Djinni дає лише рівень $–$$$$. Мала вибірка, не діапазон ринку.</p></div>
+<div class="card"><h2 style="margin-top:0">Djinni: найбільше переглядів</h2><table><tr><th>вакансія</th><th class="n">перегляди</th><th class="n">відгуки</th></tr>
+{% for r in m.popular %}<tr><td><a href="/vacancy/{{ r.source }}/{{ r.id }}">{{ r.title[:44] }}</a><div class="small mut">{{ r.company }}</div></td><td class="n">{{ r.views }}</td>
+<td class="n">{{ r.applications }}{% if r.window %}<span class="small mut"> /{{ r.window }}д</span>{% endif %}</td></tr>{% endfor %}</table>
+<p class="small mut">Лічильники «за 30 днів» і «за весь час» різні величини; порівнювати можна лише в межах одного формату.</p></div>
+</div>
+<h2>Коли оголошення вперше побачено</h2>
+<div class="card"><table><tr><th>джерело</th><th>день</th><th class="n">нових</th></tr>
+{% for (s,d),n in m.first_seen %}<tr><td>{{ s }}</td><td>{{ d }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</table>
+<p class="small mut">Це день, коли збір уперше побачив оголошення, а не день публікації. Перші дні містять увесь запас, що вже був на сайтах.</p></div>
+{% endblock %}

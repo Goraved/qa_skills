@@ -2,7 +2,7 @@ name: collector-tests
 
 on:
   push:
-    paths: ["collector/**", "tests/collector/**", "migrations/**", "requirements-collector.txt", ".github/workflows/collector-tests.yml"]
+    paths: ["collector/**", "corpus_ui/**", "tests/collector/**", "migrations/**", "requirements-collector.txt", "requirements-ui.txt", ".github/workflows/collector-tests.yml"]
   pull_request:
 
 jobs:
@@ -23,6 +23,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15"
-      - run: pip install -r requirements-collector.txt pytest ruff
-      - run: ruff check collector tests/collector --line-length 120
+      - run: pip install -r requirements-ui.txt pytest ruff
+      - run: ruff check collector corpus_ui tests/collector --line-length 120
       - run: python -m pytest tests/collector -q

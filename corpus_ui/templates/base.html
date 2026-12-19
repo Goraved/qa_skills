@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA SKILLS · {% block title %}{% endblock %}</title>
+<style>
+:root{--bg:#12151b;--card:#1b2029;--line:#2a3140;--tx:#e6e9ef;--mut:#8b94a7;--ac:#5eb6ff;--ok:#4cc38a;--warn:#f0b45a;--bad:#f06a6a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,Segoe UI,Raleway,sans-serif}
+a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
+header{display:flex;gap:22px;align-items:center;padding:14px 28px;border-bottom:1px solid var(--line);background:#0f1217;position:sticky;top:0}
+header b{letter-spacing:.08em}header nav a{color:var(--mut)}header nav a.on{color:var(--tx);border-bottom:2px solid var(--ac)}
+header .sp{flex:1}main{max-width:1180px;margin:0 auto;padding:24px 28px 60px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px}.mut{color:var(--mut)}.small{font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:500;font-size:13px}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--ac);min-width:2px}.track{width:120px;background:#2a3140;border-radius:4px}
+.kpi{display:flex;gap:14px;flex-wrap:wrap}.kpi div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-width:140px}
+.kpi b{font-size:26px;display:block}.tag{display:inline-block;padding:1px 8px;border-radius:10px;background:#2a3140;font-size:12px;color:var(--mut)}
+.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+mark{background:#3a4a2a;color:#d6f5b0;padding:0 2px;border-radius:2px}
+form.f{display:flex;gap:10px;margin:10px 0 16px;flex-wrap:wrap}input,select{background:#0f1217;border:1px solid var(--line);color:var(--tx);padding:6px 10px;border-radius:6px}
+</style></head><body>
+<header><b>QA SKILLS</b>
+<nav>{% for href,label in [('/','Огляд'),('/skills','Навички'),('/market','Ринок'),('/vacancies','Вакансії')] %}
+<a href="{{ href }}?scope={{ scope }}" class="{{ 'on' if path==href or (href!='/' and path.startswith(href)) }}">{{ label }}</a> &nbsp;{% endfor %}</nav>
+<span class="sp"></span>
+<span class="small mut">вибірка:
+ <a href="{{ path }}?scope=qa" class="{{ '' if scope=='all' else 'on' }}">QA-подібні</a> ·
+ <a href="{{ path }}?scope=all" class="{{ 'on' if scope=='all' }}">усі</a></span></header>
+<main>{% block body %}{% endblock %}</main></body></html>

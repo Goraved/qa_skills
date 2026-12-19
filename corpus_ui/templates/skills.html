@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Навички{% endblock %}{% block body %}
+<h1>Навички</h1>
+<p class="mut">Частка груп (канонічних вакансій), де навичку знайдено в тексті. Груп у вибірці: <b>{{ t.total }}</b>. Словник без LLM; доказ — на сторінці навички.</p>
+<form class="f" method="get"><input type="hidden" name="scope" value="{{ scope }}">
+<select name="cat" onchange="this.form.submit()"><option value="">усі категорії</option>
+{% for c in t.categories %}<option {{ 'selected' if c==cat }}>{{ c }}</option>{% endfor %}</select></form>
+<div class="card"><table><tr><th>навичка</th><th>категорія</th><th class="n">груп</th><th class="n">%</th><th></th><th>dou / djinni / robota</th></tr>
+{% for r in t.rows[:150] %}<tr><td><a href="/skills/{{ r.skill|urlencode }}?scope={{ scope }}">{{ r.skill }}</a></td><td><span class="tag">{{ r.category }}</span></td>
+<td class="n">{{ r.groups }}</td><td class="n">{{ r.pct }}</td><td><div class="track"><div class="bar" style="width:{{ r.pct }}%"></div></div></td>
+<td class="mut">{{ r.by_source.get('dou',0) }} / {{ r.by_source.get('djinni',0) }} / {{ r.by_source.get('robota',0) }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

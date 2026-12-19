@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}{{ r.title[:40] }}{% endblock %}{% block body %}
+<h1>{{ r.title }}</h1>
+<p class="mut">{{ r.source }} · {{ r.company }} · <a href="{{ r.url }}" target="_blank" rel="noopener">оригінал</a>
+· вперше побачено {{ r.first_seen.strftime('%d.%m %H:%M') }}, востаннє {{ r.last_seen.strftime('%d.%m %H:%M') }}
+{% if r.work_format %}· {{ r.work_format }}{% endif %}{% if r.domain %}· {{ r.domain }}{% endif %}{% if r.experience %}· {{ r.experience }}{% endif %}
+{% if r.salary %}· ${{ r.salary[0] }}–{{ r.salary[1] }}{% endif %}{% if r.views is not none %}· {{ r.views }} переглядів, {{ r.applications }} відгуків{% if r.window %} за {{ r.window }} днів{% endif %}{% endif %}</p>
+{% if not r.analysed %}<p class="warn">Навички для цієї версії тексту ще не проаналізовано.</p>{% endif %}
+<h2>Навички ({{ r.skills|length }})</h2>
+<div class="card"><table><tr><th>навичка</th><th>категорія</th><th>розділ</th><th>контекст</th></tr>
+{% for name,(cat,section,ev) in r.skills.items()|sort %}<tr><td><a href="/skills/{{ name|urlencode }}?scope={{ scope }}">{{ name }}</a></td><td><span class="tag">{{ cat }}</span></td>
+<td><span class="tag">{{ section }}</span></td><td class="small mut">{{ ev }}</td></tr>{% endfor %}</table></div>
+{% if same %}<h2>Те саме оголошення в групі (dedup)</h2><div class="card"><table>
+{% for s in same %}<tr><td>{{ s.source }}</td><td><a href="/vacancy/{{ s.source }}/{{ s.id }}?scope={{ scope }}">{{ s.title[:80] }}</a></td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}

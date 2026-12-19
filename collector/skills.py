@@ -175,9 +175,10 @@ _VERSIONS = ("select l.source, l.external_id, l.current_hash, l.title, r.payload
 
 def pending(conn, version: str):
     with conn.cursor() as cur:
+        # also redo a listing analysed from a truncated search snippet once its full description has been fetched
         cur.execute(_VERSIONS + " where not exists (select 1 from vacancy_text_analysis a where a.source = l.source "
-                    "and a.external_id = l.external_id and a.content_hash = l.current_hash and a.dict_version = %s)",
-                    (version,))
+                    "and a.external_id = l.external_id and a.content_hash = l.current_hash and a.dict_version = %s "
+                    "and not (a.text_source = 'snippet' and d.payload->>'description' is not null))", (version,))
         rows = cur.fetchall()
     conn.commit()  # end the read transaction, so each listing below is its own committed transaction
     return rows
@@ -193,6 +194,9 @@ def analyze(conn, dictionary: Dictionary) -> Counter:
             g = groups.setdefault((m.skill.name, m.section), [0, m])
             g[0] += 1
         with conn.transaction(), conn.cursor() as cur:
+            for table in ("vacancy_skills", "vacancy_text_analysis"):   # replace an earlier, snippet-based analysis
+                cur.execute(f"delete from {table} where source = %s and external_id = %s and content_hash = %s "
+                            "and dict_version = %s", (source, ext, chash, dictionary.version))
             cur.executemany(
                 "insert into vacancy_skills(source, external_id, content_hash, dict_version, skill_id, section, "
                 "mentions, evidence, char_start) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
