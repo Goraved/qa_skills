@@ -5,7 +5,7 @@ import sys
 from collections import Counter, defaultdict, deque
 
 from collector import config, db, details
-from collector.feeds import FeedError, parse_feed
+from collector.feeds import FeedError, parse_response
 from collector.http import Fetcher, RateLimited
 
 
@@ -52,7 +52,7 @@ def collect(fetcher, queries, limits, sink) -> bool:
             if status != 200:
                 error = f"HTTP {status}"
             else:
-                items = parse_feed(q.source, body)
+                items = parse_response(q.source, body)
         except RateLimited:
             blocked.add(q.source)
             error = "rate limited (429), source skipped for this run"

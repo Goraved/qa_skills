@@ -28,6 +28,9 @@ SOURCES = [
            "Owner decision 2026-12-19: personal non-commercial research, RSS only, no consent requested from DOU."),
     Source("djinni", "djinni.co", 75, "approved_limited",
            "Owner decision 2026-12-19: personal non-commercial research, RSS only; terms not fully reviewed."),
+    Source("robota", "api.rabota.ua", 20, "approved_limited",
+           "Owner decision 2026-12-19: personal non-commercial research, public JSON search API; terms unreadable "
+           "(Cloudflare), not reviewed."),
 ]
 
 _DOU = "https://jobs.dou.ua/vacancies/feeds/?category=QA"
@@ -35,6 +38,24 @@ _DJ = "https://djinni.co/jobs/rss/?primary_keyword="
 _DOU_FILTERS = ["remote", "relocation", "city=%D0%9A%D0%B8%D1%97%D0%B2", "city=%D0%9B%D1%8C%D0%B2%D1%96%D0%B2"]
 _DOU_EXP = ["0-1", "1-3", "3-5", "5plus"]
 _DJ_EXP = ["no_exp", "1y", "2y", "3y", "5y"]
+
+
+_RB = "https://api.rabota.ua/vacancy/search?count=20&keyWords="
+# "SDET" returns 0 on this API (checked 2026-12-19), so it is not queried; a root with 0 items would fail every run.
+_RB_KEYWORDS = {
+    "qa": ("QA", 8),
+    "tester": ("%D1%82%D0%B5%D1%81%D1%82%D1%83%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D0%B8%D0%BA", 8),
+}
+
+
+def _robota_chains() -> list[Query]:
+    """Each page is the child of the previous one, so page N+1 runs only if page N came back full (20 items)."""
+    qs = []
+    for name, (keyword, pages) in _RB_KEYWORDS.items():
+        for page in range(pages):
+            parent = f"robota:{name}:p{page - 1}" if page else None
+            qs.append(Query(f"robota:{name}:p{page}", "robota", f"{_RB}{keyword}&page={page}", parent))
+    return qs
 
 
 def _queries() -> list[Query]:
@@ -51,6 +72,7 @@ def _queries() -> list[Query]:
     qs.append(Query("djinni:qa-automation", "djinni", _DJ + "QA%20Automation"))
     for exp in _DJ_EXP:
         qs.append(Query(f"djinni:qa+exp={exp}", "djinni", f"{_DJ}QA&exp_level={exp}", "djinni:qa"))
+    qs += _robota_chains()
     return qs
 
 
