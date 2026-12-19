@@ -303,12 +303,15 @@ def _streamed(make, conn):
 
     def chunks():
         try:
+            yield b""  # consumed right below: close() on a generator that never started would skip the finally
             yield first
             yield from it
         finally:
             conn.close()
 
-    return chunks()
+    stream = chunks()
+    next(stream)
+    return stream
 
 
 def _label():

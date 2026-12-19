@@ -623,12 +623,16 @@ def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, t
     monkeypatch.setenv("VERCEL", "1")
     for url in ("/", "/export", f"/export/raw_items.csv?{period}"):
         resp = client.get(url)
+        resp.get_data()
         assert resp.status_code == 200 and "WWW-Authenticate" not in resp.headers, url
         assert resp.headers["X-Robots-Tag"] == "noindex, nofollow"
     public = client.get(f"/export/raw_items.csv?{period}").data
     assert "payload" not in header(public) and b"word7" not in public
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/export/all.zip?{period}").data))
-    assert all(b"word7 word8" not in z.read(n) for n in z.namelist() if n.startswith("raw/raw_items"))
+    raw = [n for n in z.namelist() if n.startswith("raw/")]
+    assert len(raw) == len(export.DATASETS) and not [n for n in raw if b"word7 word8" in z.read(n)]
+    skill_csv = client.get(f"/export/skills.csv?{period}").data
+    assert "evidence" not in header(skill_csv) and b"word7 word8" not in skill_csv
     assert "без текстів" in client.get("/export").data.decode()
 
 
@@ -710,6 +714,9 @@ def test_streamed_download_closes_its_connection_on_success_and_on_failure():
     next(gen)
     gen.close()  # the client hung up mid-download
     assert dropped.closed == 1
+    unread = Conn()
+    ui._streamed(lambda: iter([b"a"]), unread).close()  # closed before a single byte was read
+    assert unread.closed == 1
     broken = Conn()
 
     def boom():

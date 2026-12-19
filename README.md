@@ -34,7 +34,9 @@ Import the repository with the Flask preset and the repository root as the root 
 `DATABASE_URL` (the Postgres URL, marked Sensitive), for Production and Preview.
 
 The site is public and needs no login. It only reads the database, and it does not republish vacancy descriptions: there the
-raw-version export has ids, hashes and times only (run the app locally with your own `DATABASE_URL` for the full texts).
+raw-version export has ids, hashes and times only and the skills export has no context column (run the app locally with your
+own `DATABASE_URL` for both). Vacancy and skill pages still show a short context snippet (about 100 characters) next to a
+found skill.
 Pages are sent with `noindex`. Anything that would change data, such as a button that starts a collection, must come with
 authorisation first. Preview deployments may still be behind Vercel's own Deployment Protection (a project setting).
 

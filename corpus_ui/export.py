@@ -166,6 +166,7 @@ _SKILLS_SQL = (
     "join listings l on l.source = v.source and l.external_id = v.external_id and l.current_hash = v.content_hash "
     f"where v.dict_version = {_LATEST_DICT} and {_ACTIVE} order by l.source, l.external_id, s.name, v.section"
 )
+_SKILLS_PUBLIC_SQL = _SKILLS_SQL.replace("v.mentions, v.evidence, ", "v.mentions, ")
 _RAW_SQL = (
     "select r.source, r.external_id, l.title, r.fetched_at, r.run_id, r.query_id, r.content_hash, r.raw_payload_hash, "
     "r.redaction_version, r.redaction_count, r.payload from raw_items r "
@@ -243,11 +244,16 @@ def datasets():
     versions carry ids, hashes and times only. Run the app locally, with your own DATABASE_URL, for the full texts."""
     if not os.environ.get("VERCEL"):
         return DATASETS
+    skills_about = "Один рядок на оголошення × навичка × розділ тексту, із категорією та кількістю згадок. Поточна версія словника."
     about = (
         "Усі збережені версії оголошень: хеші, запуск, запит і час збирання. Тексти вакансій публічний сайт не "
         "віддає, вони є на сайті джерела."
     )
-    return {**DATASETS, "raw_items": ("Версії оголошень (без текстів)", about, _RAW_PUBLIC_SQL)}
+    return {
+        **DATASETS,
+        "skills": (DATASETS["skills"][0], skills_about, _SKILLS_PUBLIC_SQL),
+        "raw_items": ("Версії оголошень (без текстів)", about, _RAW_PUBLIC_SQL),
+    }
 
 
 def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=False):
