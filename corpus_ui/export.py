@@ -383,6 +383,12 @@ def _stack_matrix(rows):
     )
 
 
+def _stack_languages(rows):
+    split = stats.stacks(rows)["language_split"]
+    cols = ["framework", "groups_with_automation", *stats.LANGUAGE_BUCKETS]
+    return cols, [tuple(x[k] for k in ("framework", "total", *stats.LANGUAGE_BUCKETS)) for x in split]
+
+
 def _skill_pairs(rows):
     return ["pair", "groups", "pct_of_groups"], [(p["pair"], p["n"], p["pct"]) for p in stats.stacks(rows)["pairs"]]
 
@@ -522,6 +528,7 @@ TABLE_ABOUT = {
     "skills": "Навички та частка вакансій, із розбивкою за сайтами.",
     "levels": "Навичка × рівень.",
     "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
+    "stack_languages": "Фреймворк: лише JS/TS, лише Python, обидві, інша мова, жодної. Без перетинів.",
     "skill_pairs": "Найчастіші пари навичок.",
     "ai_levels": "Згадки AI за рівнями.",
     "companies": "Компанії, кількість вакансій і головні навички.",
@@ -538,6 +545,7 @@ TABLES = {
     "skills": _skills_table,
     "levels": _levels_table,
     "stack_matrix": _stack_matrix,
+    "stack_languages": _stack_languages,
     "skill_pairs": _skill_pairs,
     "ai_levels": _ai_levels,
     "companies": _companies_table,

@@ -2,13 +2,17 @@
 {% block title %}Стеки автоматизації{% endblock title %}
 {% block head %}<h1>Стеки автоматизації</h1>
 <p class="lede">Вакансій з автоматизацією: <b>{{ s.automation_groups }}</b> із {{ s.total }}. Фреймворк і мова в одній вакансії не доводять, що їх використовують разом.</p>{% endblock head %}
-{% block actions %}{{ csv('stack_matrix', 'Матриця CSV') }} {{ csv('skill_pairs', 'Пари CSV') }}{% endblock actions %}
+{% block actions %}{{ csv('stack_matrix', 'Матриця CSV') }} {{ csv('stack_languages', 'Мови CSV') }} {{ csv('skill_pairs', 'Пари CSV') }}{% endblock actions %}
 {% block body %}
 {% if not s.automation_groups %}<p class="empty">Немає вакансій з автоматизацією за вибрані фільтри.</p>{% else %}
 <section class="panel" aria-labelledby="h-m"><h3 id="h-m">Фреймворк × мова</h3>
 <p class="cap mut small">Кількість вакансій з автоматизацією, де згадано обидва. Темніше — більше.</p>
  <div class="tbl-wrap" tabindex="0" role="region" aria-label="Матриця фреймворків і мов"><table class="sortable"><thead><tr><th scope="col">Фреймворк</th><th scope="col" class="n">Усього</th>{% for l in s.languages %}<th scope="col" class="n">{{ l }}</th>{% endfor %}</tr></thead>
  <tbody>{% for m in s.matrix %}<tr><td>{{ m.framework }}</td><td class="n">{{ m.total }}</td>{% for c in m.cells %}<td class="n heat" style="--v:{{ (100 * c / [s.automation_groups * 0.3, 1]|max)|round(1) }}">{{ c }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
+<section class="panel mt5" aria-labelledby="h-lang"><h3 id="h-lang">Які мови називають поруч із фреймворком</h3>
+<p class="cap mut small">Кожна вакансія рахується один раз, тож стовпці разом дають «Усього».</p>
+ <div class="tbl-wrap" tabindex="0" role="region" aria-label="Мови поруч із фреймворком"><table class="sortable"><thead><tr><th scope="col">Фреймворк</th><th scope="col" class="n">Усього</th><th scope="col" class="n">Лише JS/TS</th><th scope="col" class="n">Лише Python</th><th scope="col" class="n">Обидві</th><th scope="col" class="n">Лише інша</th><th scope="col" class="n">Жодної</th></tr></thead>
+ <tbody>{% for x in s.language_split %}<tr><td>{{ x.framework }}{% if x.total < small_sample %} <span class="of">мала вибірка</span>{% endif %}</td><td class="n">{{ x.total }}</td><td class="n">{{ x.only_js_ts }}</td><td class="n">{{ x.only_python }}</td><td class="n">{{ x.both }}</td><td class="n">{{ x.other_only }}</td><td class="n">{{ x.none }}</td></tr>{% endfor %}</tbody></table></div></section>
 <div class="grid mt5">
  <section class="panel" aria-labelledby="h-s"><h3 id="h-s">Що ще просять разом з автоматизацією</h3>
 <p class="cap mut small">CI/CD, інфраструктура, хмара, git, API-інструменти, бази даних.</p>{{ bars('b-support', s.support, s.automation_groups, 'вакансій з автоматизацією') }}</section>

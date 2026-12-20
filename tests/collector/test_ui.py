@@ -1015,3 +1015,11 @@ def test_shares_show_their_denominator_and_mark_a_small_sample():
     assert "20 з 40" in big and "мала вибірка" not in big
     shared = str(bars("c", [{"name": "x", "n": 3, "pct": 25.0}], 12, "вакансій"))
     assert "Частка з 12 вакансій · мала вибірка" in shared
+
+
+def test_language_buckets_do_not_overlap_and_add_up_to_the_framework():
+    base = ("Test automation", "Playwright")
+    asked = [("TypeScript",), ("JavaScript",), ("Python",), ("Python", "TypeScript"), ("Java",), ()]
+    rows = [row("dou", str(i), str(i), skills=sk(*base, *langs)) for i, langs in enumerate(asked)]
+    (x,) = stats.stacks(rows)["language_split"]
+    assert [x[k] for k in stats.LANGUAGE_BUCKETS] == [2, 1, 1, 1, 1] and x["total"] == 6

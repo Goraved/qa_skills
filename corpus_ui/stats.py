@@ -228,6 +228,21 @@ def skills_by_level(rows, top=30):
     }
 
 
+# which languages a vacancy names next to a framework; the buckets do not overlap and add up to the framework's total
+LANGUAGE_BUCKETS = ("only_js_ts", "only_python", "both", "other_only", "none")
+
+
+def _bucket_counts(skill_sets):
+    n = Counter()
+    for s in skill_sets:
+        js, python = "JavaScript" in s or "TypeScript" in s, "Python" in s
+        if js or python:
+            n["both" if js and python else "only_js_ts" if js else "only_python"] += 1
+        else:
+            n["other_only" if any(lang in s for lang in LANGUAGES) else "none"] += 1
+    return [n[b] for b in LANGUAGE_BUCKETS]
+
+
 def stacks(rows):
     info = group_info(rows)
     auto = [g for g in info.values() if "Test automation" in g["skills"]]
@@ -244,6 +259,14 @@ def stacks(rows):
         for f in FRAMEWORKS
     ]
     matrix = [m for m in matrix if m["total"]]
+    split = [
+        {
+            "framework": m["framework"],
+            "total": m["total"],
+            **dict(zip(LANGUAGE_BUCKETS, _bucket_counts(g["skills"] for g in auto if m["framework"] in g["skills"]))),
+        }
+        for m in matrix
+    ]
     pairs = Counter()
     for g in info.values():
         names = sorted(n for n, (cat, _s) in g["skills"].items() if cat not in _PAIR_SKIP)
@@ -259,6 +282,7 @@ def stacks(rows):
         "total": len(info),
         "languages": LANGUAGES,
         "matrix": matrix,
+        "language_split": split,
         "support": table(ci, len(auto), 14),
         "pairs": [{"pair": f"{a} + {b}", "n": n, "pct": pct(n, len(info))} for (a, b), n in pairs.most_common(20)],
         "pairs_items": [
