@@ -20,6 +20,35 @@ def age_days(published, now):
     return max(0, (_utc(now).date() - _utc(published).date()).days) if published else None
 
 
+def applications_per_day(applications, window, published, observed):
+    """Djinni counts over 30 days for vacancies older than that, and since publication for newer ones."""
+    if applications is None or not (window or published):
+        return None
+    days = window or max(1, age_days(published, observed))
+    return round(applications / days, 1)
+
+
+def republished(window, published, observed):
+    """A 30-day count next to a younger date: the vacancy is older, the date is of its latest publication."""
+    return bool(window and published and age_days(published, observed) < window)
+
+
+# facts one source states and another may not: the key in a row -> label
+SHARED_FACTS = {"work_format": "Формат", "experience": "Досвід", "english": "Англійська", "domain": "Галузь"}
+
+
+def group_values(rows):
+    """gid -> {field: {value: [sources that state it]}} over the listings of one vacancy."""
+    out = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        for field in SHARED_FACTS:
+            if r[field]:
+                sources = out[r["group"]][field].setdefault(r[field], [])
+                if r["source"] not in sources:
+                    sources.append(r["source"])
+    return out
+
+
 def filter_period(rows, start=None, end=None):
     """Listings ACTIVE in [start, end): first seen before `end` and last seen at or after `start`. The one rule
     shared by every page, the CSV export and the PDF report. Views and applications stay the latest values."""
@@ -413,6 +442,9 @@ def competition(rows):
             "views": round(median(r["views"] for r in rs)),
             "applications": round(median(r["applications"] for r in rs)),
             "per100": round(median(100 * r["applications"] / r["views"] for r in rs if r["views"]), 1),
+            "per_day": round(median(rates), 1)
+            if (rates := [r["per_day"] for r in rs if r["per_day"] is not None])
+            else None,
         }
 
     window = [r for r in dj if r["window"] == 30]

@@ -3,6 +3,7 @@
 import re
 
 from collector import dedup, storage
+from corpus_ui import stats
 
 QA_TITLE = re.compile(r"\bqa\b|\baqa\b|\bqc\b|sdet|quality|test|тест|якост|перевір", re.IGNORECASE)
 # titles that are clearly about software testing; enough on their own when the text is only a 250-char snippet
@@ -78,7 +79,7 @@ def load(conn) -> dict:
         (s, e): rest
         for s, e, *rest in conn.execute(
             "select distinct on (source, external_id) source, external_id, views, applications, "
-            "applications_window_days, salary_level, payload from vacancy_metric_observations "
+            "applications_window_days, salary_level, payload, observed_at from vacancy_metric_observations "
             "order by source, external_id, observed_at desc"
         )
     }
@@ -96,7 +97,7 @@ def load(conn) -> dict:
     ):
         published[(s, e)], source_date[(s, e)] = pub, raw_date
         f = facts[(s, e)]
-        views, apps, window, level, payload = obs.get((s, e), (None,) * 5)
+        views, apps, window, level, payload, observed = obs.get((s, e), (None,) * 6)
         payload = payload or {}
         sk = skills.get((s, e), {})
         city = robota_city.get(e) if s == "robota" else None
@@ -133,6 +134,8 @@ def load(conn) -> dict:
                 "applications": apps,
                 "window": window,
                 "salary_level": level,
+                "per_day": stats.applications_per_day(apps, window, pub, observed),
+                "republished": stats.republished(window, pub, observed),
             }
         )
     coverage = conn.execute(

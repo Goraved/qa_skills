@@ -487,7 +487,14 @@ def vacancy(source, ext):
     if row is None:
         abort(404)
     same = [r for r in c["rows"] if r["group"] == row["group"] and r is not row]
-    return render_template("vacancy.html", r=row, same=same)
+    values = stats.group_values(same).get(row["group"], {})
+    borrowed = [
+        (label, value, sources)
+        for field, label in stats.SHARED_FACTS.items()
+        for value, sources in values.get(field, {}).items()
+        if value != row[field]
+    ]
+    return render_template("vacancy.html", r=row, same=same, borrowed=borrowed)
 
 
 # ------------------------------------------------------------------------------------------------ downloads

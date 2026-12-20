@@ -99,6 +99,7 @@ def listings(conn, rows, start, end, sources):
     names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
     out = []
     now = datetime.now(UTC)
+    shared = stats.group_values(rows)
     for r in stats.filter_period(rows, start, end):
         if sources and r["source"] not in sources:
             continue
@@ -135,6 +136,9 @@ def listings(conn, rows, start, end, sources):
                 r["text_source"],
                 r["analysed"],
                 stats.age_days(r["published"], now),
+                r["republished"],
+                r["per_day"],
+                *(sorted(shared.get(r["group"], {}).get(field, {})) for field in stats.SHARED_FACTS),
             )
         )
     return cols, out
@@ -256,6 +260,12 @@ COLUMN_NAMES = {
         "text_source",
         "analysed",
         "age_days",
+        "republished",
+        "applications_per_day",
+        "group_work_format",
+        "group_experience",
+        "group_english",
+        "group_domain",
     ],
     "skills": [
         "source",

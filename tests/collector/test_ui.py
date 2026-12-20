@@ -44,6 +44,8 @@ def row(source, ext, group, **kw):
         "applications": None,
         "window": None,
         "salary_level": None,
+        "per_day": None,
+        "republished": False,
         "sections": {},
         "published": None,
         "text_source": None,
@@ -1023,3 +1025,17 @@ def test_language_buckets_do_not_overlap_and_add_up_to_the_framework():
     rows = [row("dou", str(i), str(i), skills=sk(*base, *langs)) for i, langs in enumerate(asked)]
     (x,) = stats.stacks(rows)["language_split"]
     assert [x[k] for k in stats.LANGUAGE_BUCKETS] == [2, 1, 1, 1, 1] and x["total"] == 6
+
+
+def test_applications_per_day_uses_the_window_for_older_vacancies():
+    published = datetime(2026, 12, 15)
+    assert stats.applications_per_day(60, 30, published, NOW) == 2.0  # a 30-day count: the date is a re-publication
+    assert stats.republished(30, published, NOW)
+    assert stats.applications_per_day(60, None, published, NOW) == 15.0  # all of them since it appeared, 4 days
+    assert not stats.republished(None, published, NOW)
+    assert stats.applications_per_day(60, None, None, NOW) is None
+
+
+def test_group_values_keep_both_when_sources_disagree():
+    rows = [row("djinni", "1", "g", english="B2"), row("dou", "2", "g", english="B1"), row("robota", "3", "g")]
+    assert stats.group_values(rows)["g"]["english"] == {"B2": ["djinni"], "B1": ["dou"]}
