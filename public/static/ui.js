@@ -150,11 +150,13 @@
         html("button", { type: "button", className: "btn", textContent: "Повторити", onclick: () => openDrawer(href) }));
     }
   };
-  drawer?.addEventListener("close", () => { if (history.state?.drawer) history.back(); });
+  let unwinding = false; /* our own back(): the page under the panel is already right, do not fetch it again */
+  drawer?.addEventListener("close", () => { if (history.state?.drawer) { unwinding = true; history.back(); } });
   drawer?.addEventListener("click", (e) => {
     if (e.target === drawer || e.target.closest("[data-close]")) drawer.close();
   });
   addEventListener("popstate", () => {
+    if (unwinding) { unwinding = false; return; }
     if (drawer?.open) { drawer.close(); return; }
     go(location.href, { push: false });
   });

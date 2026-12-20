@@ -14,8 +14,8 @@
  <div class="kpi"><dt>Просять автоматизацію</dt><dd><span class="num">{{ k.auto_pct|uk }}%</span><small>ручне тестування: {{ k.manual_pct|uk }}%</small></dd></div>
  <div class="kpi"><dt>Згадують AI</dt><dd><span class="num">{{ k.ai_pct|uk }}%</span><small>інструменти чи тестування AI</small></dd></div>
 </dl>
-<nav class="chips levels-quick" aria-label="Вакансії та навички за рівнем"><span class="small mut">Що просять на рівні:</span>
- {% for lv in ['Junior', 'Middle', 'Senior', 'Lead / Head'] %}<a href="/vacancies{{ qs(level=lv) }}">{{ lv }}</a>{% endfor %}</nav>
+<div class="chips levels-quick" role="group" aria-label="Вакансії та навички за рівнем"><span class="small mut">Що просять на рівні:</span>
+ {% for lv in ['Junior', 'Middle', 'Senior', 'Lead / Head'] %}<a href="/vacancies{{ qs(level=lv) }}">{{ lv }}</a>{% endfor %}</div>
 <div class="lead-grid">
  <section aria-labelledby="h-main">
   <h2 id="h-main">Головне про ринок</h2>
