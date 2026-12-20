@@ -211,7 +211,8 @@ def cluster(facts: list[Facts], edges: list, different: set, same: set):
 
 
 # ---------------------------------------------------------------- database
-def load_facts(conn) -> list[Facts]:
+def load_facts(conn, texts=True) -> list[Facts]:
+    """`texts=False` skips the text shingles: only deduplication needs them, and they are most of the cost."""
     with conn.cursor() as cur:
         cur.execute(
             "select l.source, l.external_id, l.title, l.company_slug, l.first_seen_at, r.payload, "
@@ -228,7 +229,7 @@ def load_facts(conn) -> list[Facts]:
     out = []
     for source, ext, title, slug, first_seen, payload, detail, obs_company in rows:
         name = _company_name(source, slug, payload, detail, obs_company)
-        text, _src = choose_text(payload, detail.get("description") if detail else None)
+        text = choose_text(payload, detail.get("description") if detail else None)[0] if texts else ""
         levels, roles, tokens = title_facts(title or "", name)
         out.append(
             Facts(

@@ -32,7 +32,11 @@ jobs:
         run: uv run python -m collector.skills
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - name: Deduplication (a new append-only match run)
+      - name: Deduplication (a new match run when the result changed)
         run: uv run python -m collector.dedup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Prepare the corpus snapshot the site reads
+        run: uv run python -m corpus_ui.snapshot
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

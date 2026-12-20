@@ -23,7 +23,7 @@ def usd_range(text: str | None):
 
 
 def load(conn) -> dict:
-    facts = {f.key: f for f in dedup.load_facts(conn)}
+    facts = {f.key: f for f in dedup.load_facts(conn, texts=False)}
     run_id = conn.execute("select match_run_id from vacancy_match_latest").fetchone()
     groups = {}
     if run_id:

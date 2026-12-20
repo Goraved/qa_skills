@@ -12,7 +12,7 @@ import psycopg
 from flask import Flask, Response, abort, render_template, request, send_from_directory
 
 from collector import db
-from corpus_ui import data, export, report, stats
+from corpus_ui import export, report, snapshot, stats
 
 ROOT = Path(__file__).resolve().parent.parent
 # Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
@@ -29,6 +29,17 @@ def noindex(resp):
     """The site is open to everyone but stays out of search engines for now."""
     if request.endpoint != "static":
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return resp
+
+
+@app.after_request
+def shared_cache(resp):
+    """Everything is public and read-only and the data changes a few times a day, so the CDN may answer for 5 minutes
+    (and serve the old copy while it refreshes). That keeps repeated and automated requests away from the database."""
+    if resp.status_code == 200 and request.method == "GET" and request.endpoint not in (None, "static", "favicon"):
+        resp.headers.setdefault("Cache-Control", "public, max-age=0, s-maxage=300, stale-while-revalidate=3600")
+    elif resp.status_code >= 400:
+        resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
 
@@ -49,7 +60,7 @@ def corpus():
     if time.time() - _cache["at"] > 60:  # no forced reload from the URL: anonymous visitors could hammer the DB
         conn = connect()
         try:
-            _cache["value"] = data.load(conn)
+            _cache["value"] = snapshot.load(conn)
         finally:
             conn.close()
         _cache["at"] = time.time()

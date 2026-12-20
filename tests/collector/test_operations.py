@@ -93,3 +93,40 @@ def test_compact_schema_migration_keeps_every_skill_row(conn):
 def test_quality_page_works_before_and_after_the_migration(conn):
     conn.execute("drop table storage_stats")
     assert storage.status(conn)["history"] == []
+
+
+def test_snapshot_gives_the_same_corpus_and_is_ignored_once_stale(conn, tmp_path):
+    from corpus_ui import data, snapshot
+
+    stored(conn)
+    analysed(conn, tmp_path, ["word5"])
+    facts = dedup.load_facts(conn)
+    members, decisions, _ = dedup.build(facts, set(), set())
+    dedup.save(conn, facts, members, decisions)
+    assert 0 < snapshot.save(conn) < snapshot.MAX_BYTES
+    fresh = data.load(conn)
+    cached = snapshot.load(conn)
+    for key in ("rows", "coverage", "match", "dict", "runs"):
+        assert cached[key] == fresh[key], key  # same values and types with and without the cache
+    conn.execute("update report_cache set body = %s", (b"not zlib",))
+    db.start_run(conn, "test")  # new data: the stored row no longer describes the database and is not even read
+    assert snapshot.load(conn)["rows"] == fresh["rows"]
+    conn.execute("drop table report_cache")
+    assert snapshot.load(conn)["rows"] == fresh["rows"]  # the site may be deployed before the migration
+
+
+def test_pages_and_downloads_may_be_cached_by_the_cdn_but_errors_may_not():
+    from corpus_ui import app as ui
+
+    client = ui.app.test_client()
+    with client.get("/static/ui.css") as css:
+        assert "s-maxage" not in css.headers.get("Cache-Control", "")
+    assert client.get("/no-such-page").headers["Cache-Control"] == "no-store"
+    assert "s-maxage=300" in client.get("/export").headers["Cache-Control"]
+
+
+def test_loading_without_texts_keeps_every_fact_the_site_uses(conn):
+    stored(conn)
+    slim, full = dedup.load_facts(conn, texts=False), dedup.load_facts(conn)
+    pick = lambda facts: [(f.key, f.company_name, f.company, f.levels, f.roles) for f in facts]
+    assert pick(slim) == pick(full)
