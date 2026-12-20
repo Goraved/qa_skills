@@ -55,6 +55,7 @@ pre{background:var(--surface);border:1px solid var(--line);border-radius:var(--r
 .side{position:sticky;top:0;height:100dvh;overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);padding:var(--s5) var(--s4);display:flex;flex-direction:column;gap:var(--s5)}
 .brand a{font:700 1.125rem var(--sans);color:var(--ink);text-decoration:none;letter-spacing:.02em}
 .brand small{display:block;color:var(--mut);font-size:.8125rem;line-height:1.4}
+.brand time{display:block}
 .nav-h{font:600 .75rem var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:0 0 var(--s2)}
 nav ul{list-style:none;margin:0 0 var(--s4);padding:0}
 nav a{display:block;padding:var(--s2) var(--s3);margin:0 calc(var(--s3)*-1);color:var(--ink);text-decoration:none;border-left:3px solid transparent;min-height:44px;line-height:28px}

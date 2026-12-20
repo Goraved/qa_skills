@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 import psycopg
 from flask import Flask, Response, abort, render_template, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
 from collector import db
 from corpus_ui import export, guide, report, snapshot, stats
@@ -181,10 +182,21 @@ def _custom_period():
     return period_label({"start": start, "end": end})
 
 
+def last_collect():
+    """Finish time of the last successful run, or None; a page without data must still render."""
+    try:
+        runs = corpus()["runs"]
+    except psycopg.Error, HTTPException:
+        return None
+    return next((r[3] for r in runs if r[4] == "ok" and r[3]), None)
+
+
 @app.context_processor
 def common():
     return {
         "scope": request.args.get("scope", "qa"),
+        "last_collect": last_collect,
+        "utc": UTC,
         "path": request.path,
         "qs": qs,
         "from_": request.args.get("from", ""),
@@ -253,7 +265,6 @@ def overview():
     ]
     m = stats.market(rows)
     skills = stats.skill_table(rows)["rows"][:10]
-    last = c["runs"][0] if c["runs"] else None
     share = lambda name: stats.pct(sum(1 for g in info.values() if name in g["skills"]), len(info))
     finished = next((r[3] for r in c["runs"] if r[4] == "ok" and r[3]), None)
     age = (datetime.now(UTC) - finished).total_seconds() / 3600 if finished else 0
@@ -270,7 +281,6 @@ def overview():
         k=kpis,
         stale=round(age) if age > STALE_HOURS else None,
         f=f,
-        last=last,
         findings=stats.insights(rows),
         fw=fw,
         m=m,

@@ -274,6 +274,12 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
         assert resp.status_code == 200, url
     assert b"Acme" in client.get("/vacancies?scope=all").data
     assert client.get("/vacancy/dou/nope").status_code == 404
+    # every page says when data was last collected, also one that shows no data itself
+    finished = conn.execute(
+        "update collection_runs set status = 'ok', finished_at = '2026-12-20 10:07:00+00' returning finished_at"
+    ).fetchall()[0][0]
+    ui._cache["value"] = data.load(conn)
+    assert finished.isoformat().encode() in client.get("/guide").data
     assert client.get("/skills/Nothing?scope=all").status_code == 404
 
 

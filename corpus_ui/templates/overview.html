@@ -1,8 +1,7 @@
 {% extends "base.html" %}{% from "_m.html" import bars, csv, how with context %}
 {% block title %}Головне{% endblock title %}
 {% block head %}<h1>Ринок QA-вакансій</h1>
-<p class="lede">{{ period|capitalize }}: {{ k.groups|thousands }} вакансій з {{ k.listings|thousands }} оголошень. Дублі між сайтами об'єднано.
- {% if last %}Оновлено <time datetime="{{ last[2].isoformat() }}" data-rel>{{ last[2].strftime('%d.%m.%Y %H:%M') }} UTC</time>.{% endif %}</p>{% endblock head %}
+<p class="lede">{{ period|capitalize }}: {{ k.groups|thousands }} вакансій з {{ k.listings|thousands }} оголошень. Дублі між сайтами об'єднано.</p>{% endblock head %}
 {% block actions %}{{ csv('insights', 'Висновки в CSV') }}<a class="btn small primary" href="/report{{ qs() }}">Звіт PDF</a>{% endblock actions %}
 {% block body %}
 {% if stale %}<p class="callout" role="note" data-toast="Дані застаріли: останній успішний збір {{ stale }} год тому."><b>Дані застаріли.</b> Останній успішний збір був {{ stale }} год тому.</p>{% endif %}

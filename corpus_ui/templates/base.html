@@ -23,7 +23,8 @@
  ('Дані', [('/vacancies', 'Вакансії'), ('/quality', 'Якість даних'), ('/export', 'Експорт'), ('/report', 'Звіт PDF'), ('/guide', 'Як користуватися')])] %}
 <div class="app">
 <aside class="side" id="side">
- <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small></div>
+ <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small>
+  {% block freshness %}{% set at = last_collect() %}{% if at %}<small>Останній збір: <time datetime="{{ at.isoformat() }}" data-rel>{{ at.astimezone(utc).strftime('%d.%m %H:%M') }} UTC</time></small>{% endif %}{% endblock freshness %}</div>
  <button type="button" class="btn small" id="menu" aria-expanded="false" aria-controls="nav">Розділи</button>
  <nav id="nav" aria-label="Розділи">
  {% for title, items in nav_sections %}<h2 class="nav-h">{{ title }}</h2>
