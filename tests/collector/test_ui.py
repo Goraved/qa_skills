@@ -774,3 +774,44 @@ def test_streamed_download_closes_its_connection_on_success_and_on_failure():
     with pytest.raises(RuntimeError):
         ui._streamed(boom, broken)
     assert broken.closed == 1  # a failing query is an error, not a truncated file
+
+
+def _segments():
+    py, sql = {"Python": ("language", "requirements", "e")}, {"SQL": ("database", "requirements", "e")}
+    rows = [row("dou", str(i), f"s{i}", company="Acme", levels=[3], skills=py) for i in range(10)]
+    rows += [row("dou", str(i), f"j{i}", company="Zeta", levels=[1], skills=sql) for i in range(10, 22)]
+    rows += [row("dou", "99", "nolevel", company="?", skills=py)]
+    return rows
+
+
+def test_compare_measures_a_segment_against_the_rest():
+    rows = _segments()
+    assert stats.segment_values(rows, "company") == [("Zeta", 12), ("Acme", 10)]
+    d = stats.compare(rows, "level", "Senior")
+    assert (d["n"], d["rest_n"]) == (10, 12)  # the listing without a level is in neither side
+    assert d["more"][0] == {
+        "skill": "Python",
+        "category": "language",
+        "n": 10,
+        "here": 100.0,
+        "rest": 0.0,
+        "diff": 100.0,
+        "sure": True,
+    }
+    assert d["less"][0]["skill"] == "SQL" and d["less"][0]["diff"] == -100.0
+    assert stats.compare(rows, "company", "Acme")["rest_n"] == 13  # a company is compared with everyone else
+    assert not stats.beyond_chance(3, 4, 1, 40) and not stats.beyond_chance(5, 10, 6, 10)
+
+
+def test_compare_and_company_pages(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch, extra_rows=_segments())
+    page = client.get("/compare").get_data(as_text=True)
+    assert "Zeta (12)" not in page and "Junior (12)" in page and 'name="v"' in page
+    assert "Python" in client.get("/compare?by=level&v=Senior").get_data(as_text=True)
+    assert client.get("/compare?by=company&v=nobody").status_code == 200  # falls back to the biggest
+    assert client.get("/compare?by=nonsense").status_code == 404
+    assert "Що просить ця компанія" in client.get("/companies/Acme").get_data(as_text=True)
+    assert client.get("/companies/Nobody").status_code == 404
+    # the bar must not repeat by/v as hidden fields, or changing a select would be overruled by the old value
+    assert 'type="hidden" name="by"' not in client.get("/compare?by=level&v=Senior").get_data(as_text=True)
+    assert "by=level&v=Senior" in client.get("/compare?by=level&v=Senior").get_data(as_text=True).replace("&amp;", "&")

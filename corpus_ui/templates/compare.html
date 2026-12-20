@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% from "_m.html" import empty_note, how with context %}
+{% set page_fields = ('by', 'v') %}
+{% block title %}{{ value if single else 'Порівняння з ринком' }}{% endblock title %}
+{% block pagefilters %}{% if not single %}
+<label class="field" for="f-by">Порівняти за <select id="f-by" name="by">{% for k, label in kinds.items() %}<option value="{{ k }}"{% if k == by %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="field" for="f-v">Сегмент <select id="f-v" name="v">{% for v, n in values %}<option value="{{ v }}"{% if v == value %} selected{% endif %}>{{ v }} ({{ n }})</option>{% endfor %}</select></label>
+{% endif %}{% endblock pagefilters %}
+{% block head %}
+{% if single %}<p class="small" data-page-only><a href="/companies{{ qs() }}">← усі компанії</a></p><h1>{{ value }}</h1>
+<p class="lede">Що просить ця компанія порівняно з рештою ринку.</p>
+{% else %}<h1>Порівняння з ринком</h1>
+<p class="lede">Чим вакансії одного сегмента відрізняються від решти: рівень, компанія, формат роботи, галузь або джерело.</p>{% endif %}{% endblock head %}
+{% block body %}
+{% if not d %}{{ empty_note(none) }}{% else %}
+<dl class="kpis">
+ <div class="kpi"><dt>Вакансій у сегменті</dt><dd><span class="num">{{ d.n|thousands }}</span><small>{{ value }}</small></dd></div>
+ <div class="kpi"><dt>Порівнюємо з</dt><dd><span class="num">{{ d.rest_n|thousands }}</span><small>{% if by in ('company', 'source') %}усі інші вакансії{% else %}вакансії з іншим значенням{% endif %}</small></dd></div>
+</dl>
+{% if d.small %}<p class="callout" role="note">Замало вакансій для висновків: менше ніж 8 з одного боку. Нижче — лише те, що є в текстах.</p>{% endif %}
+<div class="grid">
+{% for title, items, sign in [('Частіше, ніж деінде', d.more, '+'), ('Рідше, ніж деінде', d.less, '')] %}
+<section class="panel" aria-label="{{ title }}"><h3>{{ title }}</h3>
+ {% if items %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}: навички"><table class="sortable diff">
+ <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Тут</th><th scope="col" class="n">Решта</th><th scope="col" class="n" title="Різниця у відсоткових пунктах">±&nbsp;п.п.</th></tr></thead>
+ <tbody>{% for x in items %}<tr><td><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a></td>
+  <td class="n" data-v="{{ x.here }}" title="{{ x.n }} з {{ d.n }}">{{ x.here|uk }}%</td><td class="n" data-v="{{ x.rest }}">{{ x.rest|uk }}%</td>
+  <td class="n" data-v="{{ x.diff }}">{% if x.sure %}<b>{{ sign }}{{ x.diff|uk }}</b> <span class="mark" title="Більше, ніж випадковий розкид">●</span><span class="sr-only">надійна різниця</span>{% else %}<span class="mut">{{ sign }}{{ x.diff|uk }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+ {% else %}<p class="empty">Помітних відмінностей немає.</p>{% endif %}</section>{% endfor %}
+</div>
+{% if d.levels and d.levels|sum(attribute='here') %}<h2>Рівні з назв вакансій</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Рівні у сегменті й на ринку"><table><thead><tr><th scope="col">Рівень</th><th scope="col" class="n">Тут</th><th scope="col" class="n">Решта</th></tr></thead>
+<tbody>{% for x in d.levels %}<tr><td>{{ x.level }}</td><td class="n">{{ x.here|uk }}%</td><td class="n">{{ x.rest|uk }}%</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h2>Вакансії сегмента</h2>
+<ul class="vlist">{% for r in d.listings[:30] %}<li><a href="/vacancy/{{ r.source }}/{{ r.id|urlencode }}{{ qs() }}">{{ r.title }}</a> <span class="small mut">{{ r.company if r.company != '?' else '' }} · {{ r.source }}</span></li>{% endfor %}</ul>
+{% if d.listings|length > 30 %}<p class="small mut">Показано 30 з {{ d.listings|length }}.</p>{% endif %}
+{{ how([
+ ('Тут і решта', 'Частка вакансій, у тексті яких згадано навичку: у вибраному сегменті та серед решти. Вакансія — це група дублікатів, а не оголошення.'),
+ ('● і жирна різниця', 'Різниця більша, ніж дав би випадковий розкид при таких розмірах (95%). Навичок сотні, тож кілька позначок можуть бути випадковими: спирайтеся на великі різниці.'),
+ ('Чому це не вимога', 'Рахуються згадки в тексті, зокрема «буде плюсом» і опис команди.'),
+]) }}
+{% endif %}{% endblock body %}

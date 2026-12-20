@@ -151,7 +151,11 @@ def qs(**over):
     }
     p.update(over)
     # filters that belong to the current page survive a period change
-    keep = [(k, v) for k, v in request.args.items(multi=True) if over and k in ("q", "source", "cat", "level") and v]
+    keep = [
+        (k, v)
+        for k, v in request.args.items(multi=True)
+        if over and k in ("q", "source", "cat", "level", "by", "v") and v
+    ]
     return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
 
 
@@ -344,6 +348,35 @@ def ai():
 def companies():
     _c, _f, rows = scoped()
     return render_template("companies.html", rows=stats.companies(rows, 60))
+
+
+@app.route("/compare")
+def compare():
+    _c, _f, rows = scoped()
+    by = request.args.get("by", "level")
+    if by not in stats.SEGMENTS:
+        abort(404)
+    values = stats.segment_values(rows, by)
+    value = request.args.get("v", "")
+    if value not in {v for v, _n in values}:  # the kind of segment changed, or the period no longer has this value
+        value = values[0][0] if values else ""
+    return render_template(
+        "compare.html",
+        by=by,
+        value=value,
+        values=values,
+        kinds={k: label for k, (label, _key) in stats.SEGMENTS.items()},
+        d=stats.compare(rows, by, value) if value else None,
+    )
+
+
+@app.route("/companies/<path:name>")
+def company(name):
+    _c, _f, rows = scoped()
+    d = stats.compare(rows, "company", name)
+    if not d["n"]:
+        abort(404)
+    return render_template("compare.html", by="company", value=name, d=d, single=True)
 
 
 @app.route("/competition")

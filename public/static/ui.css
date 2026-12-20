@@ -159,6 +159,11 @@ tbody tr:hover{background:var(--raised)}
 td.heat{background:color-mix(in srgb,var(--acc) calc(var(--v,0)*.4%),var(--surface))}
 .toolbar{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;margin-bottom:var(--s3)}
 
+.mark{color:var(--acc);font-size:.625rem;vertical-align:middle}
+@container (max-width:30rem){table.diff :is(th,td){padding-inline:var(--s1);font-size:.875rem}table.diff td.n{white-space:nowrap}}
+.vlist{list-style:none;padding:0;margin:0 0 var(--s4)}
+.vlist li{padding:var(--s2) 0;border-bottom:1px solid var(--line)}
+.bar select{max-width:min(18rem,100%)}
 /* ---------- bars: HTML so they reflow, are selectable and readable by screen readers ---------- */
 .bars{list-style:none;margin:var(--s2) 0 0;padding:0}
 .bars li{display:grid;grid-template-columns:minmax(7rem,12rem) minmax(4rem,1fr) 4.5rem;grid-template-areas:"lbl trk val";gap:var(--s1) var(--s3);align-items:center;padding:var(--s1) 0;min-height:32px}
