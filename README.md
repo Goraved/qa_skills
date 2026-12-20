@@ -17,7 +17,8 @@ and exports. Skills are found by a hand-maintained dictionary with a quoted piec
 Schedules run on GitHub Actions, from the default branch only: `collect` at 04:17, 11:17 and 18:17 UTC, `health` at 07:43
 and 21:43 UTC. GitHub may start them hours late. In a public repository it also disables schedules after 60 days without
 repository activity, which silences `health` too: commit at least that often, or re-enable both in the Actions tab.
-Vercel cron is not used (the Hobby plan allows one run a day, and the site is read-only).
+Vercel cron is not used: a collection takes longer than a function may run, it would need a route that changes data on a
+read-only public site, and a failed cron is not retried (the Hobby plan also allows only one run a day).
 
 ## Run locally
 
