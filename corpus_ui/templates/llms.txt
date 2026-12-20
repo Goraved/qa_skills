@@ -1,0 +1,39 @@
+# QA SKILLS: аналітика ринку QA-вакансій України
+
+> Корпус вакансій QA з dou.ua, djinni.co та robota.ua, збирається кілька разів на добу: навички, рівні, стеки,
+> компанії, зарплати. Тексти українською. Вхід без пароля.
+{% set at = last_collect() %}> Дані станом на {{ at.astimezone(utc).strftime('%d.%m.%Y %H:%M UTC') if at else 'невідомо: ще не було вдалого збору' }}.
+
+## Файли з даними, від меншого
+
+Числа в CSV з крапкою, списки через крапку з комою, перші байти файлу — BOM (UTF-8).
+
+- [Що нового за добу]({{ base }}/new.json): JSON, кілобайти. Нові, вперше побачені та більше не бачені оголошення з усіма фактами.
+- [Висновки]({{ base }}/table/insights.csv): CSV, кілобайти. {{ tables['insights'] }}
+{% for name, about in tables.items() if name not in ('insights', 'vacancies', 'skill_trend') %}- [{{ name }}]({{ base }}/table/{{ name }}.csv): CSV, кілобайти. {{ about }}
+{% endfor %}- [skill_trend]({{ base }}/table/skill_trend.csv): CSV, росте з історією. {{ tables['skill_trend'] }}
+- [Усі вакансії]({{ base }}/table/vacancies.csv): CSV, сотні КБ. {{ tables['vacancies'] }} З адресою вакансії.
+- [Усі оголошення]({{ base }}/export/listings.csv): CSV, сотні КБ. {{ datasets['listings'][1] }}
+{% for name in ['query_runs', 'groups', 'observations', 'skills', 'raw_items'] %}{% set title, about, _sql = datasets[name] %}- [{{ title }}]({{ base }}/export/{{ name }}.csv): CSV, {{ 'мегабайти' if name in ('skills', 'raw_items') else 'сотні КБ' }}. {{ about }}
+{% endfor %}
+Опис кожної колонки: {{ base }}/guide
+
+## Параметри адреси
+
+- `scope=all` — усі зібрані оголошення; без параметра лише QA-подібні.
+- `from=РРРР-ММ-ДД`, `to=РРРР-ММ-ДД` — оголошення, активні в цьому періоді (файли `/table/` та `/export/`, сторінки).
+- `source=dou`, `source=djinni`, `source=robota` — лише ці сайти, можна повторити (файли `/table/` та `/export/`).
+- `/new.json` приймає лише `scope`.
+
+## Сторінки
+{% for section, items in nav %}
+### {{ section }}
+{% for href, label, about in items %}- [{{ label }}]({{ base }}{{ href }}): {{ about }}
+{% endfor %}{% endfor %}
+## Що треба знати, щоб не помилитися
+
+- Рівень і роль беруться з назви вакансії; `level_from_experience` — орієнтовна здогадка, не факт.
+- Поля `*_from_text` прочитані з тексту й можуть помилятися; поля без суфікса — те, що вказало джерело.
+- Одна вакансія може мати кілька оголошень: їх поєднує `group_id`.
+- «Не бачили вже добу» не означає «закрита»: джерела не завжди читаються повністю (див. `/quality`).
+- Частки з менш ніж 30 вакансій — мала вибірка.

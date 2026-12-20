@@ -10,32 +10,30 @@
 <script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="Дані для програмного читання">
 <link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
 <script src="{{ url_for('static', filename='ui.js') }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Перейти до змісту</a>
 <div id="progress" aria-hidden="true"></div>
-{% set nav_sections = [
- ('Огляд', [('/', 'Головне'), ('/new', 'Що нового')]),
- ('Ринок', [('/skills', 'Навички'), ('/levels', 'Рівні'), ('/stacks', 'Стеки автоматизації'), ('/ai', 'AI'), ('/companies', 'Компанії'), ('/compare', 'Порівняння'),
-            ('/competition', 'Конкуренція'), ('/salaries', 'Зарплати'), ('/market', 'Інші розрізи')]),
- ('Дані', [('/vacancies', 'Вакансії'), ('/quality', 'Якість даних'), ('/export', 'Експорт'), ('/report', 'Звіт PDF'), ('/guide', 'Як користуватися')])] %}
+
 <div class="app">
 <aside class="side" id="side">
  <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small>
   {% block freshness %}{% set at = last_collect() %}{% if at %}<small>Останній збір: <time datetime="{{ at.isoformat() }}" data-rel>{{ at.astimezone(utc).strftime('%d.%m %H:%M') }} UTC</time></small>{% endif %}{% endblock freshness %}</div>
  <button type="button" class="btn small" id="menu" aria-expanded="false" aria-controls="nav">Розділи</button>
  <nav id="nav" aria-label="Розділи">
- {% for title, items in nav_sections %}<h2 class="nav-h">{{ title }}</h2>
+ {% for title, items in nav %}<h2 class="nav-h">{{ title }}</h2>
 <ul>
-  {% for href, label in items %}<li><a href="{{ href }}{{ qs() }}"{% if path == href or (href != '/' and path.startswith(href)) %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}
+  {% for href, label, _ in items %}<li><a href="{{ href }}{{ qs() }}"{% if path == href or (href != '/' and path.startswith(href)) %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}
  </ul>{% endfor %}
  </nav>
  <div class="side-foot"><button type="button" class="btn small" id="theme">Тема</button></div>
 </aside>
 <main id="main" tabindex="-1">
- <header class="page-head"><div>{% block head %}{% endblock head %}</div><div class="actions">{% block actions %}{% endblock actions %}</div></header>
+ <header class="page-head"><div>{% block head %}{% endblock head %}
+ {% block asof %}{% set at = last_collect() %}{% if at %}<p class="small mut asof" data-page-only>Дані станом на <time datetime="{{ at.isoformat() }}">{{ at.astimezone(utc).strftime('%d.%m.%Y %H:%M') }} UTC</time> · <a href="/llms.txt">усі дані файлами</a></p>{% endif %}{% endblock asof %}</div><div class="actions">{% block actions %}{% endblock actions %}</div></header>
  {% block filters %}
  <form id="filters" class="bar" method="get" action="{{ path }}" aria-label="Вибірка, період і фільтри" data-auto>
   {% set own = ('scope', 'from', 'to') + (page_fields|default(())) %}

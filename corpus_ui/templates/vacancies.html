@@ -10,7 +10,7 @@
  <label class="field" for="va">Опубліковано <select id="va" name="age"><option value="">будь-коли</option>{% for d in [3, 7, 14, 30] %}<option value="{{ d }}" {{ 'selected' if d == age }}>за {{ d }} дн.</option>{% endfor %}</select></label>
  <div class="checks"><label><input type="checkbox" id="vr" name="remote" value="1" {{ 'checked' if remote }}>віддалено</label></div>{% endblock pagefilters %}
 {% block body %}
-{% if asked %}<section class="panel asked" aria-labelledby="h-asked"><h3 id="h-asked">Що тут просять найчастіше</h3>
+{% if asked %}<section class="panel asked" aria-labelledby="h-asked"><h2 id="h-asked">Що тут просять найчастіше</h2>
  <p class="cap">Частка вакансій цієї вибірки.</p>
  <ul class="shares">{% for x in asked %}<li><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a> <b>{{ x.pct|uk }}%</b></li>{% endfor %}</ul></section>{% endif %}
 {% if not rows %}<p class="empty">Нічого не знайдено. Змініть запит чи фільтри.</p>{% else %}

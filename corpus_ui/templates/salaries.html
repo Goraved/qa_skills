@@ -4,11 +4,11 @@
 <p class="lede">Що можна сказати про гроші лише з оголошень: зарплату в доларах читаємо з назви чи картки, тому покриття мале.</p>{% endblock head %}
 {% block body %}
 <div class="grid">
-<section class="panel" aria-labelledby="h-c"><h3 id="h-c">Скільки оголошень указують зарплату</h3>
+<section class="panel" aria-labelledby="h-c"><h2 id="h-c">Скільки оголошень указують зарплату</h2>
  <div class="tbl-wrap" tabindex="0" role="region" aria-label="Покриття"><table><thead><tr><th scope="col">Джерело</th><th scope="col" class="n">Із зарплатою</th><th scope="col" class="n">Усього</th><th scope="col" class="n">Частка</th></tr></thead>
  <tbody>{% for s, v in m.salary_cover.items() if v[1] %}<tr><td>{{ s }}</td><td class="n">{{ v[0] }}</td><td class="n">{{ v[1] }}</td><td class="n">{{ ((100 * v[0] / v[1])|round(1))|uk }}%</td></tr>{% endfor %}</tbody></table></div>
  <p class="small mut">Djinni показує лише рівень $–$$$$, а зарплата в robota.ua без валюти, тому вони в долари не переводяться.</p></section>
-<section class="panel" aria-labelledby="h-l"><h3 id="h-l">Рівень зарплати в картках Djinni</h3>
+<section class="panel" aria-labelledby="h-l"><h2 id="h-l">Рівень зарплати в картках Djinni</h2>
 <p class="cap mut small">$ — найнижчий рівень, $$$$ — найвищий; це порядкова шкала сайту, не суми.</p>{{ bars('b-sal', levels, levels|sum(attribute='n'), 'оголошень Djinni з указаним рівнем') }}</section>
 </div>
 <h2>Зарплатні вилки за рівнем</h2>

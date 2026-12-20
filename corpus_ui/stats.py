@@ -903,6 +903,9 @@ def vacancies(rows) -> list[dict]:
                 "views": first("views"),
                 "applications": first("applications"),
                 "skills": sorted({n for r in g for n in r["skills"]}),
+                "url": first("url"),
+                "published": min((r["published"] for r in g if r["published"]), key=_utc, default=None),
+                "company_type": first("company_type"),
             }
         )
     return out

@@ -25,11 +25,23 @@ DOU_SALARY_REPORTS = (
 )
 
 
+# between two tags, and after <br>: where a text extractor that just drops tags would glue two values into one
+_GLUE = re.compile(r"(</[a-z][a-z0-9]*>)(?=<[a-z])|(<br>)")
+
+
+@app.after_request
+def separate_values(resp):
+    """Scripts and agents read the text of a page, so neighbouring cells and figures need a space between them."""
+    if resp.mimetype == "text/html" and not resp.is_streamed:
+        resp.set_data(_GLUE.sub(r"\1\2 ", resp.get_data(as_text=True)))
+    return resp
+
+
 @app.after_request
 def noindex(resp):
     """The site is open to everyone but stays out of search engines for now."""
     if request.endpoint != "static":
-        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+        resp.headers.setdefault("X-Robots-Tag", "noindex")
     return resp
 
 
@@ -202,6 +214,52 @@ def last_collect():
     return next((r[3] for r in runs if r[4] == "ok" and r[3]), None)
 
 
+# (section, ((address, name, what is on the page), ...)): the sidebar and /llms.txt are both built from this
+NAV = (
+    ("Огляд", (
+        ("/", "Головне", "ключові числа й висновки про ринок"),
+        ("/new", "Що нового", "нові та більше не бачені вакансії за добу"),
+    )),
+    ("Ринок", (
+        ("/skills", "Навички", "частка вакансій із кожною навичкою"),
+        ("/levels", "Рівні", "навички за рівнем"),
+        ("/stacks", "Стеки автоматизації", "фреймворк × мова, пари технологій"),
+        ("/ai", "AI", "де й як просять AI"),
+        ("/companies", "Компанії", "роботодавці за кількістю вакансій"),
+        ("/compare", "Порівняння", "рівень, компанія чи сегмент проти решти ринку"),
+        ("/competition", "Конкуренція", "перегляди й відгуки на Djinni"),
+        ("/salaries", "Зарплати", "зарплати, вказані в оголошеннях"),
+        ("/market", "Інші розрізи", "ролі, формат роботи, галузі, досвід, англійська"),
+    )),
+    ("Дані", (
+        ("/vacancies", "Вакансії", "список вакансій, перші 200 за фільтрами"),
+        ("/quality", "Якість даних", "заповненість полів і покриття джерел"),
+        ("/export", "Експорт", "усі файли з вибором періоду"),
+        ("/report", "Звіт PDF", "звіт за період"),
+        ("/guide", "Як користуватися", "словник, обмеження, поля файлів"),
+    )),
+)  # fmt: skip
+
+
+def _base_url() -> str:
+    scheme = "https" if request.headers.get("X-Forwarded-Proto") == "https" else request.scheme
+    return f"{scheme}://{request.host}"
+
+
+@app.route("/llms.txt")
+def llms_txt():
+    """The one address a script or an agent needs: what is here, how fresh it is and where every file lives."""
+    text = render_template("llms.txt", base=_base_url(), nav=NAV, tables=export.TABLE_ABOUT, datasets=export.datasets())
+    return Response(text, mimetype="text/plain")
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    return Response(
+        f"User-agent: *\nAllow: /\n# дані для програмного читання: {_base_url()}/llms.txt\n", mimetype="text/plain"
+    )
+
+
 @app.context_processor
 def common():
     return {
@@ -209,6 +267,7 @@ def common():
         "last_collect": last_collect,
         "utc": UTC,
         "path": request.path,
+        "nav": NAV,
         "qs": qs,
         "from_": request.args.get("from", ""),
         "to_": request.args.get("to", ""),
@@ -554,7 +613,9 @@ def _qa_keys(c, f):
 
 def _file(body, mimetype, filename):
     """`body` is bytes or an iterator of byte chunks (streamed, so the size is not limited by the host's response cap)."""
-    return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    # text opens as text for whoever fetches the address; a person still downloads it, the links say `download`
+    how = "inline" if mimetype == "text/csv" else "attachment"
+    return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'{how}; filename="{filename}"'})
 
 
 def _streamed(make, conn):

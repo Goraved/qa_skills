@@ -5,17 +5,17 @@
 {% block actions %}{{ csv('market') }}{% endblock actions %}
 {% block body %}
 <div class="grid">
- <section class="panel"><h3>Рівень у назві</h3>
+ <section class="panel"><h2>Рівень у назві</h2>
 {{ bars('m-lv', m.levels, m.total, 'вакансій') }}</section>
- <section class="panel"><h3>Роль у назві</h3>
+ <section class="panel"><h2>Роль у назві</h2>
 {{ bars('m-ro', m.roles, m.total, 'вакансій') }}</section>
- <section class="panel"><h3>Формат роботи (Djinni)</h3>
+ <section class="panel"><h2>Формат роботи (Djinni)</h2>
 {{ bars('m-fm', m.work_format, m.djinni_listings, 'оголошень') }}</section>
- <section class="panel"><h3>Галузь (Djinni)</h3>
+ <section class="panel"><h2>Галузь (Djinni)</h2>
 {{ bars('m-dm', m.domain, m.djinni_listings, 'оголошень') }}</section>
- <section class="panel"><h3>Досвід (Djinni)</h3>
+ <section class="panel"><h2>Досвід (Djinni)</h2>
 {{ bars('m-ex', m.experience, m.djinni_listings, 'оголошень') }}</section>
- <section class="panel"><h3>Англійська (Djinni)</h3>
+ <section class="panel"><h2>Англійська (Djinni)</h2>
 {{ bars('m-en', m.english, m.djinni_listings, 'оголошень') }}</section>
 </div>
 <h2>Коли оголошення вперше побачено</h2>

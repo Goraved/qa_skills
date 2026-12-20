@@ -6,13 +6,13 @@
 {% block body %}
 {% if not a.total %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
 <div class="grid">
- <section class="panel" aria-labelledby="h-l"><h3 id="h-l">За рівнем</h3>
+ <section class="panel" aria-labelledby="h-l"><h2 id="h-l">За рівнем</h2>
 <p class="cap mut small">Частка вакансій рівня з AI. Де вакансій менше {{ small_sample }}, частка орієнтовна.</p>{{ bars('b-ai-l', ai_levels, None, 'вакансій рівня') }}</section>
- <section class="panel" aria-labelledby="h-s"><h3 id="h-s">За джерелом</h3>
+ <section class="panel" aria-labelledby="h-s"><h2 id="h-s">За джерелом</h2>
 <p class="cap mut small">Частка оголошень джерела з AI.</p>{{ bars('b-ai-s', ai_sources, None, 'оголошень') }}</section>
- <section class="panel" aria-labelledby="h-d"><h3 id="h-d">За галуззю Djinni</h3>
+ <section class="panel" aria-labelledby="h-d"><h2 id="h-d">За галуззю Djinni</h2>
 <p class="cap mut small">Лише галузі з 5+ оголошеннями.</p>{{ bars('b-ai-d', ai_domains, None, 'оголошень') }}</section>
- <section class="panel" aria-labelledby="h-t"><h3 id="h-t">Які інструменти</h3>
+ <section class="panel" aria-labelledby="h-t"><h2 id="h-t">Які інструменти</h2>
 <p class="cap mut small">Частка вакансій, що згадують.</p>{{ bars('b-ai-t', a.tools, a.total, 'вакансій') }}</section>
 </div>
 <h2>Приклади з розділу «вимоги»</h2>

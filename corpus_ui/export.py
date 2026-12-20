@@ -516,6 +516,9 @@ def _vacancies_table(rows):
         "applications",
         "skill_count",
         "skills",
+        "url",
+        "published_at",
+        "company_type",
     ]
     return cols, [
         (
@@ -534,6 +537,9 @@ def _vacancies_table(rows):
             v["applications"],
             len(v["skills"]),
             v["skills"],
+            v["url"],
+            v["published"],
+            v["company_type"],
         )
         for v in stats.vacancies(rows)
     ]

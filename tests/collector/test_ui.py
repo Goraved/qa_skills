@@ -1,10 +1,11 @@
 import csv
 import io
+import itertools
 import os
 import sqlite3
 import time
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
@@ -257,7 +258,7 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
     assert len(loaded["rows"]) == 4 and all(r["analysed"] for r in loaded["rows"])
     monkeypatch.setattr(ui, "_cache", {"at": time.time(), "value": loaded})
     client = ui.app.test_client()
-    for url in [
+    pages = [
         "/",
         "/?scope=all",
         "/skills",
@@ -275,7 +276,8 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
         "/quality",
         "/export",
         "/levels?scope=all",
-    ]:
+    ]
+    for url in pages:
         resp = client.get(url)
         assert resp.status_code == 200, url
     assert b"Acme" in client.get("/vacancies?scope=all").data
@@ -290,6 +292,31 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
     day = client.get("/new.json?scope=all").get_json()
     assert day["data_as_of"] == finished.isoformat() and {"new", "older", "gone"} <= day.keys()
     assert client.get("/skills/Nothing?scope=all").status_code == 404
+
+    # for scripts and agents: the date is in the page itself, headings do not jump, dropping the tags glues nothing
+    for url in [*pages, "/new", "/compare", "/salaries", "/guide", "/report"]:
+        main = client.get(url).data.decode().split("<main", 1)[1]
+        heads = [int(n) for n in re.findall(r"<h([1-6])", main)]
+        assert all(b <= a + 1 for a, b in itertools.pairwise(heads)), (url, heads)
+        assert "Дані станом на" in main, url
+        assert not re.search(r"</(td|th|li|dt|dd|small|span|b)><[a-z]", main), url
+    # and one address leads to everything
+    from collector import db  # the raw files read the database itself
+
+    path = conn.execute("show search_path").fetchone()[0].split(",")[0].strip()
+    monkeypatch.setattr(
+        ui, "connect", lambda: db.connect(os.environ["TEST_DATABASE_URL"], options=f"-c search_path={path}")
+    )
+    index = client.get("/llms.txt")
+    text = index.data.decode()
+    assert index.mimetype == "text/plain" and finished.astimezone(UTC).strftime("%d.%m.%Y %H:%M UTC") in text
+    listed = re.findall(r"http://localhost(/[^\s)]*)", text)
+    assert {"/new.json", "/export/listings.csv", "/table/vacancies.csv", "/companies"} <= set(listed)
+    for url in listed:
+        resp = client.get(url)
+        resp.get_data()
+        assert resp.status_code == 200, url
+    assert "/llms.txt" in client.get("/robots.txt").data.decode()
 
 
 # ------------------------------------------------------------------ CSV export
@@ -377,7 +404,7 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
         and len(get("query_runs", everything)) == 2
     )
     resp = client.get("/export/listings.csv?" + everything)
-    assert resp.headers["Content-Disposition"] == 'attachment; filename="qa_skills_listings_2000-01-01_2999-12-31.csv"'
+    assert resp.headers["Content-Disposition"] == 'inline; filename="qa_skills_listings_2000-01-01_2999-12-31.csv"'
     assert resp.mimetype == "text/csv"
     assert client.get("/export/listings.csv?from=nope").status_code == 400
     assert client.get("/export/passwords.csv").status_code == 404
@@ -387,7 +414,7 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
 
 # ------------------------------------------------------------------ period, insights, design tokens, new routes
 import re
-from datetime import UTC, timedelta
+from datetime import timedelta
 
 D = datetime(2026, 12, 19, 12, 0)
 
@@ -645,7 +672,7 @@ def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, t
         resp = client.get(url)
         resp.get_data()
         assert resp.status_code == 200 and "WWW-Authenticate" not in resp.headers, url
-        assert resp.headers["X-Robots-Tag"] == "noindex, nofollow"
+        assert resp.headers["X-Robots-Tag"] == "noindex"
     public = client.get(f"/export/raw_items.csv?{period}").data
     assert "payload" not in header(public) and b"word7" not in public
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/export/all.zip?{period}").data))
