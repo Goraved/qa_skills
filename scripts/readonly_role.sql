@@ -1,6 +1,6 @@
 -- A login for the public site that can only read. Run once as the database owner. The role has no password, so nobody
--- can log in with it until you set your own long random one in the Neon SQL editor (never write it into this file):
---   alter role qa_skills_ro password '...';
+-- can log in with it until you set one: in the Neon console use Roles -> "Reset password" (it generates a strong one).
+-- Never write it into this file, and avoid the SQL editor for it, which keeps a query history.
 -- Then put this role's pooled connection string into Vercel as DATABASE_URL and redeploy.
 -- The collector keeps using the owner's string (GitHub secret).
 create role qa_skills_ro login;
