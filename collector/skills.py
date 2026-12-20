@@ -257,24 +257,24 @@ def analyze(conn, dictionary: Dictionary) -> Counter:
             g = groups.setdefault((m.skill.name, m.section), [0, m])
             g[0] += 1
         with conn.transaction(), conn.cursor() as cur:
-            for table in ("vacancy_skills", "vacancy_text_analysis"):  # replace an earlier, snippet-based analysis
-                cur.execute(
-                    f"delete from {table} where source = %s and external_id = %s and content_hash = %s "
-                    "and dict_version = %s",
-                    (source, ext, chash, dictionary.version),
-                )
-            cur.executemany(
-                "insert into vacancy_skills(source, external_id, content_hash, dict_version, skill_id, section, "
-                "mentions, evidence, char_start) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
-                [
-                    (source, ext, chash, dictionary.version, ids[name], section, n, m.evidence, m.start)
-                    for (name, section), (n, m) in groups.items()
-                ],
+            cur.execute(  # replace an earlier, snippet-based analysis; its skill rows go with it
+                "delete from vacancy_text_analysis where source = %s and external_id = %s and content_hash = %s "
+                "and dict_version = %s",
+                (source, ext, chash, dictionary.version),
             )
             cur.execute(
                 "insert into vacancy_text_analysis(source, external_id, content_hash, dict_version, text_source, "
-                "text_chars, skills_found) values (%s,%s,%s,%s,%s,%s,%s) on conflict do nothing",
+                "text_chars, skills_found) values (%s,%s,%s,%s,%s,%s,%s) returning analysis_id",
                 (source, ext, chash, dictionary.version, text_source, len(text), len({n for n, _ in groups})),
+            )
+            analysis_id = cur.fetchone()[0]
+            cur.executemany(
+                "insert into skill_hits(analysis_id, skill_id, section, mentions, evidence, char_start) "
+                "values (%s,%s,%s,%s,%s,%s)",
+                [
+                    (analysis_id, ids[name], section, min(n, 32767), m.evidence, m.start)
+                    for (name, section), (n, m) in groups.items()
+                ],
             )
         stats["analyzed"] += 1
         stats["with_skills"] += bool(groups)

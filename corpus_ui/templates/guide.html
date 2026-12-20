@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Як користуватися{% endblock title %}
+{% block filters %}{% endblock filters %}
+{% block head %}<h1>Як користуватися</h1>
+<p class="lede">Які питання можна поставити цим даним, що означають слова на сторінках і як узяти дані для власного аналізу.</p>{% endblock head %}
+{% block body %}
+<h2>Питання й де шукати відповідь</h2>
+<div class="grid">{% for q, href, page, tip in questions %}<section class="panel"><h3>{{ q }}</h3>
+<p class="small">{{ tip }}</p><p class="m0"><a href="{{ href }}{{ qs() }}">{{ page }} →</a></p></section>{% endfor %}</div>
+<h2>Словник</h2>
+<dl class="terms">{% for t, d in terms %}<dt>{{ t }}</dt><dd>{{ d }}</dd>{% endfor %}</dl>
+<h2>Чого ці дані не кажуть</h2>
+<ul>{% for x in limits %}<li>{{ x }}</li>{% endfor %}</ul>
+<h2>Дані в таблицях і BI</h2>
+<p>Для зведених таблиць беріть <a href="/table/vacancies.csv">vacancies.csv</a> (рядок на вакансію), для динаміки — <a href="/table/skill_trend.csv">skill_trend.csv</a>, для власних розрізів — listings.csv і skills.csv, з’єднані за source та external_id.</p>
+<p>Кожен CSV має сталу адресу, тож таблиця може оновлюватися сама. У Google Sheets:</p>
+<pre class="code" tabindex="0"><code>=IMPORTDATA("{{ root }}table/skills.csv")</code></pre>
+<p>В Excel або Power BI: «Дані» → «З Інтернету» й та сама адреса. Період і вибірка задаються в адресі: <code>?from=2026-12-01&amp;to=2026-12-31&amp;scope=all</code>. Якщо відкриваєте файл подвійним кліком в Excel з українськими налаштуваннями, додайте <code>excel=1</code>.</p>
+<h2>Приклади SQL</h2>
+<p>Завантажте <a href="/export/listings.csv">listings.csv</a> та <a href="/export/skills.csv">skills.csv</a>, а далі в DuckDB:</p>
+<pre class="code" tabindex="0"><code>create table listings as from 'listings.csv';
+create table skills as from 'skills.csv';</code></pre>
+{% for title, sql in examples %}<h3>{{ title }}</h3>
+<pre class="code" tabindex="0"><code>{{ sql }}</code></pre>{% endfor %}
+<h2>Поля у файлах</h2>
+<p class="small mut">Той самий словник лежить в архіві експорту як data_dictionary.csv.</p>
+{% for title, name, cols in dictionary %}<details class="how"><summary>{{ title }} <span class="mono small mut">{{ name }}.csv</span></summary>
+<dl>{% for c, d in cols %}<dt class="mono">{{ c }}</dt><dd>{{ d }}</dd>{% endfor %}</dl></details>{% endfor %}
+{% endblock body %}

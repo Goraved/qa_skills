@@ -22,8 +22,8 @@ for _name, _file in (("DV", "DejaVuSans.ttf"), ("DV-B", "DejaVuSans-Bold.ttf"), 
     pdfmetrics.registerFont(TTFont(_name, os.path.join(_FONTS, _file)))
 pdfmetrics.registerFontFamily("DV", normal="DV", bold="DV-B", italic="DV", boldItalic="DV-B")
 
-INK, MUT, LINE = colors.HexColor("#1c1b18"), colors.HexColor("#5c584f"), colors.HexColor("#d9d3c4")
-ACC, ACC2, TRACK = colors.HexColor("#0b5d6b"), colors.HexColor("#b4441f"), colors.HexColor("#ece7da")
+INK, MUT, LINE = colors.HexColor("#131a26"), colors.HexColor("#4b5563"), colors.HexColor("#e3e7ee")
+ACC, ACC2, TRACK = colors.HexColor("#1447c9"), colors.HexColor("#a63d1b"), colors.HexColor("#e8ecf3")
 WIDTH = A4[0] - 36 * mm
 
 BODY = ParagraphStyle("body", fontName="DV", fontSize=9, leading=12.5, textColor=INK)

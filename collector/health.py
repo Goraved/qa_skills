@@ -7,7 +7,7 @@ import os
 import statistics
 import sys
 
-from collector import db
+from collector import db, storage
 
 MAX_AGE_HOURS = 14  # collect runs 3x/day (~7 h apart); 14 h = two missed runs
 MIN_DROP_RATIO = 0.5  # latest ok run saw < half of the recent median
@@ -39,9 +39,18 @@ def check(conn) -> list[str]:
     return problems
 
 
+def check_space(conn) -> list[str]:
+    s = storage.status(conn)
+    if s["level"] == "warn":
+        print(f"WARNING: database is at {s['share']}% of the limit")
+    if s["level"] != "critical":
+        return []
+    return [f"database is at {s['share']}% of the limit ({storage.mb(s['limit'] - s['bytes'])} free)"]
+
+
 def main() -> int:
     conn = db.connect(os.environ["DATABASE_URL"])
-    problems = check(conn)
+    problems = check(conn) + check_space(conn)
     for p in problems:
         print(f"UNHEALTHY: {p}")
     if not problems:

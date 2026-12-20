@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from datetime import UTC
 from itertools import combinations
+from math import sqrt
 from statistics import median
 
 LEVEL_NAMES = {0: "Trainee / Intern", 1: "Junior", 2: "Middle", 3: "Senior", 4: "Lead / Head"}
@@ -650,3 +651,129 @@ def salary_levels(rows):
     """Djinni's ordinal salary level ($ to $$$$) by listing, and the share of listings with a stated USD range."""
     lv = Counter(r["salary_level"] for r in rows if r["source"] == "djinni" and r["salary_level"])
     return table(lv, sum(lv.values()), 6)
+
+
+# ---------------------------------------------------------------- one segment against the rest of the market
+# key -> (label, values a group has). Attributes of one source (format, domain) are compared only among the groups
+# that state them; a company or a source is compared with every other group.
+SEGMENTS = {
+    "level": ("Рівень", lambda g: g["levels"]),
+    "company": ("Компанія", lambda g: [g["company"]] if g["company"] != "?" else []),
+    "format": ("Формат роботи (Djinni)", lambda g: {r["work_format"] for r in g["rows"] if r["work_format"]}),
+    "domain": ("Галузь (Djinni)", lambda g: {r["domain"] for r in g["rows"] if r["domain"]}),
+    "source": ("Джерело", lambda g: g["sources"]),
+}
+
+
+def segment_values(rows, by) -> list[tuple[str, int]]:
+    """Values of one segment kind with their number of groups, biggest first."""
+    key = SEGMENTS[by][1]
+    return Counter(v for g in group_info(rows).values() for v in key(g)).most_common()
+
+
+def beyond_chance(k1, n1, k2, n2) -> bool:
+    """Whether two shares differ by more than sampling alone would (two-proportion z-test, 95%)."""
+    if min(n1, n2) < MIN_LEVEL_N:
+        return False
+    p = (k1 + k2) / (n1 + n2)
+    se = sqrt(p * (1 - p) * (1 / n1 + 1 / n2))
+    return se > 0 and abs(k1 / n1 - k2 / n2) > 1.96 * se
+
+
+def compare(rows, by, value, limit=12) -> dict:
+    """Skill shares inside a segment against the rest, largest differences first."""
+    key = SEGMENTS[by][1]
+    here, rest = [], []
+    for g in group_info(rows).values():
+        values = key(g)
+        if value in values:
+            here.append(g)
+        elif values or by in ("company", "source"):
+            rest.append(g)
+    mine = Counter(n for g in here for n in g["skills"])
+    other = Counter(n for g in rest for n in g["skills"])
+    category = {n: v[0] for g in here + rest for n, v in g["skills"].items()}
+    out = []
+    for name in mine.keys() | other.keys():
+        k1, k2 = mine[name], other[name]
+        # one mention inside the segment, or a skill that is rare on both sides, says nothing
+        if k1 < 2 and pct(k2, len(rest)) < 15:
+            continue
+        a, b = pct(k1, len(here)), pct(k2, len(rest))
+        out.append(
+            {
+                "skill": name,
+                "category": category[name],
+                "n": k1,
+                "here": a,
+                "rest": b,
+                "diff": round(a - b, 1),
+                "sure": beyond_chance(k1, len(here), k2, len(rest)),
+            }
+        )
+    out.sort(key=lambda x: (-x["diff"], x["skill"]))
+    levels = [
+        {
+            "level": lv,
+            "here": pct(sum(1 for g in here if lv in g["levels"]), len(here)),
+            "rest": pct(sum(1 for g in rest if lv in g["levels"]), len(rest)),
+        }
+        for lv in LEVEL_NAMES.values()
+    ]
+    return {
+        "n": len(here),
+        "rest_n": len(rest),
+        "small": min(len(here), len(rest)) < MIN_LEVEL_N,
+        "more": [x for x in out if x["diff"] > 0][:limit],
+        "less": [x for x in reversed(out) if x["diff"] < 0][:limit],
+        "levels": levels if by != "level" else [],
+        "listings": sorted((r for g in here for r in g["rows"]), key=lambda r: (r["title"], r["id"])),
+    }
+
+
+# ---------------------------------------------------------------- flat shapes for spreadsheets and BI tools
+def vacancies(rows) -> list[dict]:
+    """One row per vacancy (duplicate group), its listings merged."""
+    out = []
+    for gid, g in by_group(rows).items():
+        g = sorted(g, key=lambda r: _utc(r["first_seen"]))
+        first = lambda key, g=g: next((r[key] for r in g if r[key] not in (None, "", "?")), None)
+        salary = first("salary") or (None, None)
+        out.append(
+            {
+                "group_id": gid,
+                "title": g[0]["title"],
+                "company": first("company"),
+                "levels": sorted({lv for r in g for lv in r["levels"]}),
+                "place": first("place"),
+                "remote": any(r["remote"] for r in g),
+                "salary": salary,
+                "sources": sorted({r["source"] for r in g}),
+                "listings": len(g),
+                "first_seen": g[0]["first_seen"],
+                "last_seen": max((r["last_seen"] for r in g), key=_utc),
+                "views": first("views"),
+                "applications": first("applications"),
+                "skills": sorted({n for r in g for n in r["skills"]}),
+            }
+        )
+    return out
+
+
+def skill_trend(rows) -> list[tuple]:
+    """(day, skill, vacancies mentioning it, vacancies active that day, percent) for every day of the data."""
+    days = timeline(rows)["days"]
+    spans = [
+        (
+            min(_utc(r["first_seen"]) for r in g).date().isoformat(),
+            max(_utc(r["last_seen"]) for r in g).date().isoformat(),
+            {n for r in g for n in r["skills"]},
+        )
+        for g in by_group(rows).values()
+    ]
+    out = []
+    for day in days:
+        active = [skills for first, last, skills in spans if first <= day <= last]
+        counts = Counter(n for skills in active for n in skills)
+        out += [(day, name, n, len(active), pct(n, len(active))) for name, n in sorted(counts.items())]
+    return out

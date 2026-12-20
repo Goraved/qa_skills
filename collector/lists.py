@@ -152,6 +152,10 @@ def _window_days(raw):
 
 
 def parse_djinni_list(markup: str) -> list[Item]:
+    # an English page parses without errors but stores 30-day counts as all-time ones and drops the salary level
+    lang = re.search(r'<html[^>]*\blang="([a-zA-Z-]+)"', markup)
+    if lang and lang[1] != "uk":
+        raise FeedError(f"djinni list: page served in {lang[1]!r}, expected 'uk'")
     items = []
     for card in re.split(r'(?=<div id="job-item-\d+")', markup)[1:]:
         jid = re.match(r'<div id="job-item-(\d+)"', card).group(1)

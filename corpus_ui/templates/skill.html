@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block title %}{{ name }}{% endblock title %}
-{% block head %}<p class="small"><a href="/skills{{ qs() }}">← Усі навички</a></p><h1>{{ name }}</h1>
+{% block head %}<p class="small" data-page-only><a href="/skills{{ qs() }}">← Усі навички</a></p><h1>{{ name }}</h1>
 <p class="lede">{{ rows|length }} оголошень. Контекст — уривок тексту, де навичку знайдено; розділ визначено евристикою за заголовками.</p>{% endblock head %}
 {% block body %}
 {% if co %}<h2 class="mt4">Разом із цим</h2>
@@ -7,7 +7,7 @@
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Супутні навички"><table class="sortable"><thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Вакансій</th><th scope="col" class="n">%</th><th scope="col" class="n">Lift</th></tr></thead>
 <tbody>{% for c in co %}<tr><td><a href="/skills/{{ c.skill|urlencode }}{{ qs() }}">{{ c.skill }}</a></td><td class="n">{{ c.n }}</td><td class="n" data-v="{{ c.pct }}">{{ c.pct|uk }}%</td><td class="n" data-v="{{ c.lift }}">{{ c.lift|uk }}×</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 <h2>Оголошення</h2>
-<div class="tbl-wrap" tabindex="0" role="region" aria-label="Оголошення з навичкою"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col">Вакансія</th><th scope="col">Компанія</th><th scope="col">Розділ</th><th scope="col" data-nosort>Контекст</th></tr></thead>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Оголошення з навичкою"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col">Вакансія</th><th scope="col">Компанія</th><th scope="col" class="opt">Розділ</th><th scope="col" data-nosort>Контекст</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:80] }}</a></td><td>{{ r.company }}</td>
-<td><span class="tag">{{ r.section }}</span></td><td class="small mut">{{ r.evidence }}</td></tr>{% endfor %}</tbody></table></div>
+<td class="opt"><span class="tag">{{ r.section|section }}</span></td><td class="small mut">{{ r.evidence }}</td></tr>{% endfor %}</tbody></table></div>
 {% endblock body %}

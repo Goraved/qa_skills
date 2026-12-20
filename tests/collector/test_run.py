@@ -91,3 +91,33 @@ def test_collection_method_is_stored_per_query(conn):
     db.sync_config(conn, SOURCES, [ROOT, lst])
     rows = dict(conn.execute("select query_id, collection_method from source_queries").fetchall())
     assert rows == {"dou:all": "rss", "dou:list": "undocumented_endpoint"}
+
+
+def test_sources_run_side_by_side_but_one_host_stays_in_order():
+    import threading
+
+    meet = threading.Barrier(2, timeout=5)
+
+    class Fetch(FakeFetcher):
+        def request(self, url, data=None, headers=None):
+            if url in (ROOT.url, DJ_ROOT.url):
+                meet.wait()  # breaks unless both sources are being fetched at the same moment
+            return super().request(url, data, headers)
+
+    f = Fetch(
+        {
+            ROOT.url: (200, make_feed("dou", [1, 2, 3])),
+            CHILD.url: (200, make_feed("dou", [4])),
+            DJ_ROOT.url: (200, make_feed("djinni", [7])),
+        }
+    )
+
+    seen = []
+
+    class Sink:
+        def record(self, q, *_):
+            seen.append(q.query_id)
+
+    assert collect(f, [ROOT, CHILD, DJ_ROOT], LIMITS, Sink())
+    assert [q for q in seen if q.startswith("dou")] == ["dou:all", "dou:child"]  # the child waits for its parent
+    assert sorted(seen) == ["djinni:qa", "dou:all", "dou:child"]

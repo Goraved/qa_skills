@@ -19,5 +19,6 @@ def conn():
     db.migrate(c)
     yield c
     c.close()
+    admin.execute("set lock_timeout = '10s'")  # a leaked connection must fail the run, not hang it
     admin.execute(f"drop schema {schema} cascade")
     admin.close()

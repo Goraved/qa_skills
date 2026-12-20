@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% from "_m.html" import how %}
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -14,17 +15,18 @@
 </head>
 <body>
 <a class="skip" href="#main">Перейти до змісту</a>
-{% set groups = [
+<div id="progress" aria-hidden="true"></div>
+{% set nav_sections = [
  ('Огляд', [('/', 'Головне')]),
- ('Ринок', [('/skills', 'Навички'), ('/levels', 'Рівні'), ('/stacks', 'Стеки автоматизації'), ('/ai', 'AI'), ('/companies', 'Компанії'),
+ ('Ринок', [('/skills', 'Навички'), ('/levels', 'Рівні'), ('/stacks', 'Стеки автоматизації'), ('/ai', 'AI'), ('/companies', 'Компанії'), ('/compare', 'Порівняння'),
             ('/competition', 'Конкуренція'), ('/salaries', 'Зарплати'), ('/market', 'Інші розрізи')]),
- ('Дані', [('/vacancies', 'Вакансії'), ('/quality', 'Якість даних'), ('/export', 'Експорт'), ('/report', 'Звіт PDF')])] %}
+ ('Дані', [('/vacancies', 'Вакансії'), ('/quality', 'Якість даних'), ('/export', 'Експорт'), ('/report', 'Звіт PDF'), ('/guide', 'Як користуватися')])] %}
 <div class="app">
 <aside class="side" id="side">
  <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small></div>
  <button type="button" class="btn small" id="menu" aria-expanded="false" aria-controls="nav">Розділи</button>
  <nav id="nav" aria-label="Розділи">
- {% for title, items in groups %}<h2 class="nav-h">{{ title }}</h2>
+ {% for title, items in nav_sections %}<h2 class="nav-h">{{ title }}</h2>
 <ul>
   {% for href, label in items %}<li><a href="{{ href }}{{ qs() }}"{% if path == href or (href != '/' and path.startswith(href)) %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}
  </ul>{% endfor %}
@@ -32,19 +34,30 @@
  <div class="side-foot"><button type="button" class="btn small" id="theme">Тема</button></div>
 </aside>
 <main id="main" tabindex="-1">
- <header class="page-head"><div>{% block head %}{% endblock head %}</div><div>{% block actions %}{% endblock actions %}</div></header>
+ <header class="page-head"><div>{% block head %}{% endblock head %}</div><div class="actions">{% block actions %}{% endblock actions %}</div></header>
  {% block filters %}
- <form class="filters" method="get" action="{{ path }}" aria-label="Вибірка й період">
-  {% for k, v in request.args.items(multi=True) if k not in ('scope', 'from', 'to') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-  <fieldset><legend>Вибірка</legend><div class="grp">
-   <label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
-   <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
-  <div class="grp"><div><label for="f-from">Активні від</label><input id="f-from" type="date" name="from" value="{{ from_ }}"></div>
-   <div><label for="f-to">до (включно)</label><input id="f-to" type="date" name="to" value="{{ to_ }}"></div>
-   <button type="submit" class="btn primary">Застосувати</button>{% if from_ or to_ or scope == 'all' %}<a class="btn" href="{{ path }}">Скинути</a>{% endif %}</div>
+ <form id="filters" class="bar" method="get" action="{{ path }}" aria-label="Вибірка, період і фільтри" data-auto>
+  {% set own = ('scope', 'from', 'to') + (page_fields|default(())) %}
+  {% for k, v in request.args.items(multi=True) if k not in own %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <div class="seg" role="group" aria-label="Вибірка">
+   <label><input type="radio" id="scope-qa" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}>QA-подібні</label>
+   <label><input type="radio" id="scope-all" name="scope" value="all" {{ 'checked' if scope == 'all' }}>Усі оголошення</label></div>
+  <div class="seg" role="group" aria-label="Період активності">
+   {% for label, href, on in presets %}<a href="{{ href }}"{% if on %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
+  <details class="period"><summary>{{ custom_period or 'Дати' }}</summary>
+   <div class="pop"><label for="f-from">Активні від<input id="f-from" type="date" name="from" value="{{ from_ }}"></label>
+    <label for="f-to">до (включно)<input id="f-to" type="date" name="to" value="{{ to_ }}"></label></div></details>
+  {% block pagefilters %}{% endblock pagefilters %}
+  <button type="submit" class="btn primary small nojs">Застосувати</button>
  </form>
  {% endblock filters %}
  {% block body %}{% endblock body %}
+ {% if page_help %}{{ how(page_help) }}{% endif %}
 </main>
 </div>
+<dialog class="drawer" id="drawer" aria-label="Подробиці">
+ <div class="drawer-head"><a class="btn small" id="drawer-open" href="/">Відкрити сторінкою</a><button type="button" class="btn small" data-close>Закрити</button></div>
+ <div id="drawer-body"></div>
+</dialog>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 </body></html>

@@ -1,10 +1,16 @@
+import csv
+import io
 import os
+import sqlite3
 import time
+import zipfile
 from datetime import datetime
+from pathlib import Path
 
+import psycopg
 import pytest
 
-from collector import dedup
+from collector import db, dedup
 from corpus_ui import data, stats
 from tests.collector.test_dedup import stored
 from tests.collector.test_skills import small_dictionary
@@ -29,6 +35,8 @@ def row(source, ext, group, **kw):
         "qa_like": True,
         "salary": None,
         "work_format": None,
+        "place": None,
+        "remote": False,
         "domain": None,
         "experience": None,
         "english": None,
@@ -270,8 +278,6 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ CSV export
-import csv
-import io
 
 from corpus_ui import export
 
@@ -344,9 +350,9 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
     assert header[:3] == ["source", "external_id", "url"] and first[0] == "dou"
     skill_rows = get("skills", everything)
     assert (
-        skill_rows[0][5:8] == ["skill", "category", "section"]
+        skill_rows[0][6:9] == ["skill", "category", "section"]
         and len(skill_rows) == 1 + 4
-        and skill_rows[1][5] == "word5"
+        and skill_rows[1][6] == "word5"
     )
     raw = get("raw_items", everything)
     assert len(raw) == 5 and raw[1][-1].startswith("<item>")
@@ -367,7 +373,6 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
 # ------------------------------------------------------------------ period, insights, design tokens, new routes
 import re
 from datetime import UTC, timedelta
-from pathlib import Path
 
 D = datetime(2026, 12, 19, 12, 0)
 
@@ -462,7 +467,7 @@ def test_design_tokens_meet_wcag_aa_contrast_in_both_themes():
     for theme in (0, 1):
         t = {n: v[theme] for n, v in tokens.items()}
         for fg in ("ink", "mut", "acc", "hot", "ok", "warn"):
-            for bg in ("bg", "surface"):
+            for bg in ("bg", "surface", "raised"):
                 assert _ratio(t[fg], t[bg]) >= 4.5, (theme, fg, bg, _ratio(t[fg], t[bg]))
         assert _ratio(t["on-acc"], t["acc"]) >= 4.5, (theme, "button text")
         assert _ratio(t["line-strong"], t["bg"]) >= 3, (theme, "control borders")
@@ -608,32 +613,80 @@ def test_favicon_is_served_and_linked():
     assert client.get("/static/favicon.svg").status_code == 200 and client.get("/static/ui.css").status_code == 200
 
 
-def test_site_is_open_locally_but_closed_without_a_password_on_vercel(monkeypatch):
-    from corpus_ui import app as ui
+def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, tmp_path, monkeypatch):
+    import zipfile
 
-    client = ui.app.test_client()
-    monkeypatch.delenv("UI_PASSWORD", raising=False)
-    monkeypatch.delenv("VERCEL", raising=False)
-    assert client.get("/favicon.ico").status_code == 200  # local development stays open
+    client = _client(conn, tmp_path, monkeypatch)
+    period = "from=2000-01-01&to=2999-12-31&scope=all"
+
+    def header(data):
+        return next(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+
+    local = client.get(f"/export/raw_items.csv?{period}").data
+    assert "payload" in header(local) and b"word7" in local  # run locally: the owner gets the full texts
+
     monkeypatch.setenv("VERCEL", "1")
-    assert client.get("/favicon.ico").status_code == 503  # deployed without a password: closed, not open
+    for url in ("/", "/export", f"/export/raw_items.csv?{period}"):
+        resp = client.get(url)
+        resp.get_data()
+        assert resp.status_code == 200 and "WWW-Authenticate" not in resp.headers, url
+        assert resp.headers["X-Robots-Tag"] == "noindex, nofollow"
+    public = client.get(f"/export/raw_items.csv?{period}").data
+    assert "payload" not in header(public) and b"word7" not in public
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/export/all.zip?{period}").data))
+    raw = [n for n in z.namelist() if n.startswith("raw/")]
+    assert len(raw) == len(export.DATASETS) and not [n for n in raw if b"word7 word8" in z.read(n)]
+    skill_csv = client.get(f"/export/skills.csv?{period}").data
+    assert "evidence" not in header(skill_csv) and b"word7 word8" not in skill_csv
+    assert "без текстів" in client.get("/export").data.decode()
 
 
-def test_password_gate_uses_basic_auth_and_hides_pages_from_caches(monkeypatch):
-    import base64
+# ------------------------------------------------------------------ navigation, filters, errors
+def test_presets_keep_page_filters_and_categories_are_named_in_ukrainian(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch, [row("dou", "lab", "gl", skills=sk("Jira", cat="issue_tracking"))])
+    html = client.get("/skills?scope=all&cat=issue_tracking").data.decode()
+    assert "Трекери задач" in html and ">issue_tracking</span>" not in html
+    assert re.search(r'href="/skills\?scope=all&amp;from=[\d-]{10}&amp;cat=issue_tracking">7 днів', html)
+    assert b"issue_tracking" in client.get("/table/skills.csv?scope=all").data  # exports keep the stable keys
+
+
+def test_every_category_of_the_dictionary_has_a_label():
+    from collector import skills
+    from corpus_ui import app as ui
+
+    assert skills.CATEGORIES <= ui.CATEGORY_LABELS.keys()
+
+
+def test_errors_are_pages_of_the_site_and_never_leak_the_connection(monkeypatch):
+    import psycopg
 
     from corpus_ui import app as ui
 
     client = ui.app.test_client()
-    monkeypatch.setenv("UI_PASSWORD", "s3cret-test")
-    basic = lambda pw: {"Authorization": "Basic " + base64.b64encode(f"anyone:{pw}".encode()).decode()}
-    denied = client.get("/favicon.ico")
-    assert denied.status_code == 401 and denied.headers["WWW-Authenticate"].startswith("Basic")
-    assert client.get("/favicon.ico", headers=basic("wrong")).status_code == 401
-    assert client.get("/favicon.ico", headers=basic("s3cret-test")).status_code == 200
-    assert denied.headers["Cache-Control"] == "private, no-store" and "noindex" in denied.headers["X-Robots-Tag"]
-    css = client.get("/static/ui.css", headers=basic("s3cret-test"))
-    assert css.status_code == 200 and "no-store" not in css.headers.get("Cache-Control", "")  # assets may be cached
+    missing = client.get("/no-such-page")
+    assert missing.status_code == 404 and "Сторінку не знайдено" in missing.data.decode()
+    monkeypatch.setattr(ui, "_cache", {"at": 0, "value": None})
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    unset = client.get("/")
+    assert unset.status_code == 503 and "DATABASE_URL" in unset.data.decode()
+
+    def down():
+        raise psycopg.OperationalError("could not connect to postgresql://user:sECRET@host/db")
+
+    monkeypatch.setattr(ui, "connect", down)
+    broken = client.get("/")
+    assert broken.status_code == 503 and "Спробувати ще раз" in broken.data.decode() and b"sECRET" not in broken.data
+
+
+def test_stale_data_is_called_out_on_the_dashboard(conn, tmp_path, monkeypatch):
+    from corpus_ui import app as ui
+
+    client = _client(conn, tmp_path, monkeypatch)
+    old = datetime.now(UTC) - timedelta(hours=40)
+    ui._cache["value"]["runs"] = [(1, "schedule", old, old, "ok", 4)]
+    assert "Дані застаріли" in client.get("/?scope=all").data.decode()
+    ui._cache["value"]["runs"] = [(2, "schedule", datetime.now(UTC), datetime.now(UTC), "ok", 4)]
+    assert "Дані застаріли" not in client.get("/?scope=all").data.decode()
 
 
 # ------------------------------------------------------------------ streaming exports
@@ -714,6 +767,9 @@ def test_streamed_download_closes_its_connection_on_success_and_on_failure():
     next(gen)
     gen.close()  # the client hung up mid-download
     assert dropped.closed == 1
+    unread = Conn()
+    ui._streamed(lambda: iter([b"a"]), unread).close()  # closed before a single byte was read
+    assert unread.closed == 1
     broken = Conn()
 
     def boom():
@@ -723,3 +779,215 @@ def test_streamed_download_closes_its_connection_on_success_and_on_failure():
     with pytest.raises(RuntimeError):
         ui._streamed(boom, broken)
     assert broken.closed == 1  # a failing query is an error, not a truncated file
+
+
+def _segments():
+    py, sql = {"Python": ("language", "requirements", "e")}, {"SQL": ("database", "requirements", "e")}
+    rows = [row("dou", str(i), f"s{i}", company="Acme", levels=[3], skills=py) for i in range(10)]
+    rows += [row("dou", str(i), f"j{i}", company="Zeta", levels=[1], skills=sql) for i in range(10, 22)]
+    rows += [row("dou", "99", "nolevel", company="?", skills=py)]
+    return rows
+
+
+def test_compare_measures_a_segment_against_the_rest():
+    rows = _segments()
+    assert stats.segment_values(rows, "company") == [("Zeta", 12), ("Acme", 10)]
+    d = stats.compare(rows, "level", "Senior")
+    assert (d["n"], d["rest_n"]) == (10, 12)  # the listing without a level is in neither side
+    assert d["more"][0] == {
+        "skill": "Python",
+        "category": "language",
+        "n": 10,
+        "here": 100.0,
+        "rest": 0.0,
+        "diff": 100.0,
+        "sure": True,
+    }
+    assert d["less"][0]["skill"] == "SQL" and d["less"][0]["diff"] == -100.0
+    assert stats.compare(rows, "company", "Acme")["rest_n"] == 13  # a company is compared with everyone else
+    assert not stats.beyond_chance(3, 4, 1, 40) and not stats.beyond_chance(5, 10, 6, 10)
+
+
+def test_compare_and_company_pages(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch, extra_rows=_segments())
+    page = client.get("/compare").get_data(as_text=True)
+    assert "Zeta (12)" not in page and "Junior (12)" in page and 'name="v"' in page
+    assert "Python" in client.get("/compare?by=level&v=Senior").get_data(as_text=True)
+    assert client.get("/compare?by=company&v=nobody").status_code == 200  # falls back to the biggest
+    assert client.get("/compare?by=nonsense").status_code == 404
+    assert "Що просить ця компанія" in client.get("/companies/Acme").get_data(as_text=True)
+    assert client.get("/companies/Nobody").status_code == 404
+    # the bar must not repeat by/v as hidden fields, or changing a select would be overruled by the old value
+    assert 'type="hidden" name="by"' not in client.get("/compare?by=level&v=Senior").get_data(as_text=True)
+    assert "by=level&v=Senior" in client.get("/compare?by=level&v=Senior").get_data(as_text=True).replace("&amp;", "&")
+
+
+def test_dictionary_covers_every_column_of_every_csv(conn, tmp_path, monkeypatch):
+    from corpus_ui import export, guide
+
+    client = _client(conn, tmp_path, monkeypatch)
+    rows = data.load(conn)["rows"]
+    for name in export.DATASETS:
+        columns, _rows = export.dataset(conn, name, rows, None, None, None)
+        assert list(columns) == export.COLUMN_NAMES[name], name
+    for name, build in export.TABLES.items():
+        columns, _rows = build(rows)
+        assert [c for c in columns if not guide.describe(c)] == [], name
+    for columns in export.COLUMN_NAMES.values():
+        assert all(guide.describe(c) for c in columns)
+    page = client.get("/guide").get_data(as_text=True)
+    assert "applications_window_days" in page and 'IMPORTDATA("http://localhost/table/skills.csv' in page
+    with zipfile.ZipFile(io.BytesIO(client.get("/export/all.zip").data)) as z:
+        assert "data_dictionary.csv" in z.namelist()
+
+
+def test_sql_examples_from_the_guide_run_on_the_exported_files(conn, tmp_path, monkeypatch):
+    from corpus_ui import app as ui
+    from corpus_ui import guide
+
+    client = _client(conn, tmp_path, monkeypatch)
+    for r in ui._cache["value"]["rows"]:
+        r["qa_like"] = True  # the fixture's texts name no testing skill, so none would be in the default scope
+    base = sqlite3.connect(":memory:")
+    for name in ("listings", "skills"):
+        header, *rows = list(csv.reader(io.StringIO(client.get(f"/export/{name}.csv").data.decode("utf-8-sig"))))
+        base.execute(f"create table {name} ({', '.join(header)})")
+        base.executemany(f"insert into {name} values ({','.join('?' * len(header))})", rows)
+    results = [base.execute(sql).fetchall() for _title, sql in guide.SQL_EXAMPLES]
+    assert results[0] and results[3]
+
+
+def test_the_site_only_needs_to_read(conn, tmp_path, monkeypatch):
+    """Every page and download works under scripts/readonly_role.sql, and the app has no route that changes data."""
+    import secrets
+
+    from corpus_ui import app as ui
+
+    assert all(rule.methods <= {"GET", "HEAD", "OPTIONS"} for rule in ui.app.url_map.iter_rules())
+    client = _client(conn, tmp_path, monkeypatch)
+    path = conn.execute("show search_path").fetchone()[0].split(",")[0].strip()
+    role = f"ro_{secrets.token_hex(4)}"
+    script = (Path(__file__).parents[2] / "scripts" / "readonly_role.sql").read_text()
+    conn.execute(script.replace("qa_skills_ro", role).replace("schema public", f"schema {path}"))
+    conn.commit()
+    url = os.environ["TEST_DATABASE_URL"]
+    reader = lambda: db.connect(
+        url, options=f"-c search_path={path} -c role={role} -c default_transaction_read_only=on"
+    )
+    monkeypatch.setattr(ui, "connect", reader)
+    monkeypatch.setattr(ui, "_cache", {"at": 0.0, "value": None})  # the first request must load through this role
+    try:
+        for page in (
+            "/",
+            "/skills",
+            "/levels",
+            "/companies",
+            "/compare",
+            "/quality",
+            "/vacancies",
+            "/guide",
+            "/export?from=2026-01-01",
+            "/export/all.zip",
+            "/export/raw_items.csv",
+            "/report.pdf",
+        ):
+            response = client.get(page)
+            assert response.status_code == 200 and response.data, page
+        with reader() as ro, pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+            ro.execute("delete from listings")
+        writable = f"-c search_path={path} -c role={role}"  # even without the read-only default there is no right
+        with db.connect(url, options=writable) as ro, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            ro.execute("delete from listings")
+    finally:
+        conn.rollback()
+        conn.execute(f"drop owned by {role}")
+        conn.execute(f"drop role {role}")
+        conn.commit()
+
+
+def test_every_analysis_page_says_how_to_read_it(conn, tmp_path, monkeypatch):
+    from corpus_ui import guide
+
+    client = _client(conn, tmp_path, monkeypatch)
+    for name, items in guide.HELP.items():
+        page = client.get(f"/{name}").get_data(as_text=True)
+        assert page.count("Як це читати") == 1 and items[0][0] in page, name
+    page = client.get("/compare?scope=all").get_data(as_text=True)
+    assert page.count("Як це читати") == 1  # its own block, not two
+
+
+def _skilled(*names):
+    return {n: ("language", "requirements", "e") for n in names}
+
+
+def test_remote_is_only_what_the_source_or_title_says():
+    assert (
+        data.is_remote("Тільки віддалено") and data.is_remote(None, "Київ, віддалено") and data.is_remote("QA (Remote)")
+    )
+    assert not data.is_remote("Тільки офіс", "Київ", "QA Engineer") and not data.is_remote(None, None)
+
+
+def test_vacancies_filter_by_level_and_remote_and_show_what_they_ask(conn, tmp_path, monkeypatch):
+    mine = [
+        row("dou", "901", "a", title="Junior remote QA", levels=[1], remote=True, skills=_skilled("Python", "SQL")),
+        row("dou", "902", "b", title="Junior office QA", levels=[1], place="Київ", skills=_skilled("Java")),
+        row("dou", "903", "c", title="Senior remote QA", levels=[3], remote=True, skills=_skilled("Go")),
+    ]
+    client = _client(conn, tmp_path, monkeypatch, extra_rows=mine)
+    page = client.get("/vacancies?level=Junior&remote=1").get_data(as_text=True)
+    assert "Junior remote QA" in page and "Junior office QA" not in page and "Senior remote QA" not in page
+    assert "Що тут просять найчастіше" in page and "/skills/SQL?" in page
+    assert "Мій набір навичок" not in page
+    assert "remote=1" in page.split('aria-label="Період активності"')[1].split("</div>")[0]  # presets keep the filters
+    assert "/vacancies?scope=all&level=Junior" in client.get("/?scope=all").get_data(as_text=True).replace("&amp;", "&")
+
+
+def test_platform_dummy_postings_are_recognised():
+    assert data.DUMMY_TITLE.search("Junior for test3") and data.DUMMY_TITLE.search("Senior for test2")
+    assert not data.DUMMY_TITLE.search("Engineer for testing") and not data.DUMMY_TITLE.search("QA for test automation")
+
+
+def test_flat_vacancies_and_trend_for_bi():
+    sk = _skilled("Python")
+    later = NOW.replace(day=20)
+    rows = [
+        row("dou", "1", "g1", company="?", place=None, levels=[3], skills=sk),
+        row("djinni", "2", "g1", company="Acme", place="Київ", remote=True, salary=(1000, 2000), last_seen=later),
+        row("dou", "3", "g2", first_seen=later, last_seen=later, skills=_skilled("Java")),
+    ]
+    first, _second = stats.vacancies(rows)
+    assert (first["company"], first["place"], first["remote"], first["listings"]) == ("Acme", "Київ", True, 2)
+    assert first["salary"] == (1000, 2000) and first["sources"] == ["djinni", "dou"] and first["skills"] == ["Python"]
+    assert stats.skill_trend(rows) == [
+        ("2026-12-19", "Python", 1, 1, 100.0),
+        ("2026-12-20", "Java", 1, 2, 50.0),
+        ("2026-12-20", "Python", 1, 2, 50.0),
+    ]
+
+
+def test_excel_variant_and_source_filter_of_table_downloads(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch, extra_rows=[row("djinni", "950", "z", title="Only djinni")])
+    plain = client.get("/table/vacancies.csv?scope=all").data.decode("utf-8-sig")
+    assert plain.startswith("group_id,title,") and "Only djinni" in plain
+    assert "Only djinni" not in client.get("/table/vacancies.csv?scope=all&source=dou").data.decode("utf-8-sig")
+    excel = client.get("/table/quality.csv?scope=all&excel=1").data.decode("utf-8-sig")
+    assert excel.startswith("source;listings;") and ";100,0;" in excel
+    skills_csv = client.get("/export/skills.csv?scope=all&excel=1").data.decode("utf-8-sig")
+    assert skills_csv.startswith("source;external_id;group_id;title;")
+    assert "&excel=1" in client.get("/export?excel=1").get_data(as_text=True).replace("&amp;", "&")
+
+
+def test_page_numbers_are_not_shadowed_by_the_menu(conn, tmp_path, monkeypatch):
+    """base.html once named its menu `groups`, so pages printed the whole menu where the vacancy count belongs."""
+    client = _client(conn, tmp_path, monkeypatch)
+    for path in ("/vacancies?scope=all", "/skills/word5?scope=all", "/report?scope=all"):
+        page = client.get(path).get_data(as_text=True)
+        assert "&#39;Огляд&#39;" not in page and "('Огляд'" not in page, path
+    assert "3 вакансій без дублів" in client.get("/vacancies?scope=all").get_data(as_text=True)
+
+
+def test_every_file_the_stylesheet_points_to_exists():
+    """A missing font file would only show as a silent fall back to the system font."""
+    static = Path("public/static")
+    urls = re.findall(r"url\(([^)#]+)\)", (static / "ui.css").read_text(encoding="utf-8"))
+    assert len(urls) == 6 and all((static / u).read_bytes()[:4] == b"wOF2" for u in urls), urls

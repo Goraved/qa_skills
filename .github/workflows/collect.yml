@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --locked --no-dev
@@ -32,7 +32,11 @@ jobs:
         run: uv run python -m collector.skills
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - name: Deduplication (a new append-only match run)
+      - name: Deduplication (a new match run when the result changed)
         run: uv run python -m collector.dedup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Prepare the corpus snapshot the site reads
+        run: uv run python -m corpus_ui.snapshot
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

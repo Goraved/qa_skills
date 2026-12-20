@@ -1,13 +1,20 @@
-{% extends "base.html" %}{% block title %}Вакансії{% endblock title %}
+{% extends "base.html" %}
+{% block title %}Вакансії{% endblock title %}
+{% set page_fields = ('q', 'source', 'level', 'remote') %}
 {% block head %}<h1>Вакансії</h1>
-<p class="lede">{{ total }} знайдено{% if total > rows|length %}, показано перші {{ rows|length }}{% endif %}.</p>{% endblock head %}
-{% block actions %}<a class="btn small" href="/export/listings.csv{{ qs() }}" download>Завантажити оголошення CSV</a>{% endblock actions %}
+<p class="lede">{{ total|thousands }} оголошень, {{ groups|thousands }} вакансій без дублів{% if total > rows|length %}; показано перші {{ rows|length }}{% endif %}.</p>{% endblock head %}
+{% block actions %}<a class="btn small" href="/export/listings.csv{{ qs() }}" download>Усі оголошення CSV</a>{% endblock actions %}
+{% block pagefilters %}<label class="field" for="vq">Знайти <input id="vq" type="search" name="q" value="{{ q }}" placeholder="назва або компанія"></label>
+ <label class="field" for="vl">Рівень <select id="vl" name="level"><option value="">будь-який</option>{% for x in levels %}<option {{ 'selected' if x == level }}>{{ x }}</option>{% endfor %}</select></label>
+ <label class="field" for="vs">Сайт <select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></label>
+ <div class="checks"><label><input type="checkbox" id="vr" name="remote" value="1" {{ 'checked' if remote }}>віддалено</label></div>{% endblock pagefilters %}
 {% block body %}
-<form class="toolbar" method="get" action="/vacancies"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="from" value="{{ from_ }}"><input type="hidden" name="to" value="{{ to_ }}">
- <div><label class="small mut" for="vq">Назва або компанія</label><br><input id="vq" type="search" name="q" value="{{ q }}"></div>
- <div><label class="small mut" for="vs">Джерело</label><br><select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></div>
- <button type="submit" class="btn primary self-end">Шукати</button></form>
+{% if asked %}<section class="panel asked" aria-labelledby="h-asked"><h3 id="h-asked">Що тут просять найчастіше</h3>
+ <p class="cap">Частка вакансій цієї вибірки.</p>
+ <ul class="shares">{% for x in asked %}<li><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a> <b>{{ x.pct|uk }}%</b></li>{% endfor %}</ul></section>{% endif %}
 {% if not rows %}<p class="empty">Нічого не знайдено. Змініть запит чи фільтри.</p>{% else %}
-<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col" class="n">Навичок</th><th scope="col">Вперше побачено</th></tr></thead>
-<tbody>{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a></td><td>{{ r.company }}</td><td class="n">{{ r.skills|length }}</td><td class="mut" data-v="{{ r.first_seen.isoformat() }}">{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable cards"><thead><tr><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col">Сайт</th><th scope="col" class="n">Навичок</th><th scope="col">Вперше побачено</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td class="main"><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a>
+<div class="small mut">{% set facts = [r.place, 'віддалено' if r.remote and 'віддален' not in (r.place or ''), '$' ~ r.salary[0] ~ '–' ~ r.salary[1] if r.salary] %}{{ facts|select|join(' · ') }}</div></td><td>{{ r.company }}</td><td>{{ r.source }}</td>
+<td class="n" data-l="навичок">{{ r.skills|length }}</td><td class="nowrap" data-v="{{ r.first_seen.isoformat() }}"><time datetime="{{ r.first_seen.isoformat() }}" data-rel>{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</time></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock body %}

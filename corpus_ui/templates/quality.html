@@ -14,4 +14,14 @@
 <p class="small mut"><b>saturated</b> — зріз упирається в ліміт джерела, за ним могли лишитися вакансії; <b>partial</b> — кількість не збіглася із заголовком; <b>complete</b> — отримано все, що віддає запит. У ланцюгах сторінок (robota.ua, списки Djinni) заповнена сторінка завжди «saturated», бо за нею йде наступна: повноту показує остання сторінка.</p>
 <h2>Оголошення без жодної навички ({{ q.empty_skills|length }}{{ '+' if q.empty_skills|length == 12 }})</h2>
 {% if q.empty_skills %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Без навичок"><table><tbody>{% for r in q.empty_skills %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:70] }}</a></td><td class="small mut">{{ r.text_source or 'не проаналізовано' }}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<p class="empty">У всіх оголошень вибірки знайдено навички.</p>{% endif %}{% endif %}{% endblock body %}
+{% else %}<p class="empty">У всіх оголошень вибірки знайдено навички.</p>{% endif %}{% endif %}
+{% if space %}<h2>Місце в базі</h2>
+{% if space.level != 'ok' %}<p class="callout" role="note" data-toast="Місце в базі закінчується: зайнято {{ space.share }}%.">Зайнято {{ space.share|uk }}% ліміту. Час звільняти місце.</p>{% endif %}
+<dl class="kpis">
+ <div class="kpi"><dt>Зайнято</dt><dd><span class="num">{{ (space.bytes / 1048576)|round(1)|uk }} МБ</span><small>{{ space.share|uk }}% з {{ (space.limit / 1048576)|round|int }} МБ</small></dd></div>
+ <div class="kpi"><dt>Приріст за добу</dt><dd><span class="num">{{ ((space.per_day / 1048576)|round(2)|uk ~ ' МБ') if space.per_day is not none else '—' }}</span><small>{% if space.per_day is none %}потрібні виміри хоча б за два дні{% else %}за останні вимірювання{% endif %}</small></dd></div>
+ <div class="kpi"><dt>До ліміту</dt><dd><span class="num">{{ (space.days_left|thousands ~ ' дн.') if space.days_left is not none else '—' }}</span><small>за нинішнього темпу</small></dd></div>
+</dl>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Розмір таблиць"><table><thead><tr><th scope="col">Таблиця</th><th scope="col" class="n">МБ</th></tr></thead>
+<tbody>{% for name, size in space.tables[:8] %}<tr><td class="mono">{{ name }}</td><td class="n">{{ (size / 1048576)|round(2)|uk }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock body %}

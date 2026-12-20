@@ -3,9 +3,11 @@
 import argparse
 import os
 import sys
+import threading
 from collections import Counter, defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 
-from collector import config, db, details
+from collector import config, db, details, storage
 from collector.feeds import FeedError
 from collector.http import Fetcher, RateLimited
 from collector.lists import fetch_query
@@ -41,33 +43,58 @@ class DbSink:
 
 
 def collect(fetcher, queries, limits, sink) -> bool:
-    """Run root queries, expand a query's children only if it came back saturated. True if all healthy."""
+    """Run root queries, expand a query's children only if it came back saturated. True if all healthy.
+
+    Each source has its own host, so sources run side by side; inside one source requests stay one after another
+    with the fetcher's pause. Writes to the sink are serialised.
+    """
+    by_source = defaultdict(list)
+    for q in queries:
+        by_source[q.source].append(q)
+    writing = threading.Lock()
+    with ThreadPoolExecutor(max_workers=len(by_source) or 1) as pool:
+        results = pool.map(lambda own: _collect_source(fetcher, own, limits, sink, writing), by_source.values())
+        return all(list(results))
+
+
+def _collect_source(fetcher, queries, limits, sink, writing) -> bool:
     children, queue = defaultdict(list), deque()
     for q in queries:
         (children[q.parent].append(q) if q.parent else queue.append(q))
-    blocked, ok = set(), True
+    ok = True
     while queue:
         q = queue.popleft()
-        if q.source in blocked:
-            continue
-        status, items, error = None, [], None
+        status, items, error, blocked = None, [], None, False
         try:
             status, items, error = fetch_query(fetcher, q)
         except RateLimited:
-            blocked.add(q.source)
-            error = "rate limited (429), source skipped for this run"
+            blocked, error = True, "rate limited (429), source skipped for this run"
         except (OSError, FeedError) as exc:
             error = str(exc)[:300]
         if q.parent is None and not error and not items:
             error = "root query returned 0 items (feed changed or empty)"
         limit = q.limit or limits[q.source]
         saturated = len(items) >= limit
-        sink.record(q, status, items, limit, saturated, error)
+        with writing:
+            sink.record(q, status, items, limit, saturated, error)
         # a failing child slice or list page is a coverage gap, not a failed run: the RSS stays the baseline
         ok &= error is None or q.parent is not None or q.kind != "feed"
+        if blocked:
+            break
         if saturated:
             queue.extend(children[q.query_id])
     return ok
+
+
+def enrich_sources(url, fetcher, run_id, sources) -> dict:
+    """Detail pages of each source on its own connection, one host at a time per source."""
+
+    def one(source):
+        with db.connect(url) as conn:
+            return source, dict(details.enrich(conn, fetcher, run_id, source))
+
+    with ThreadPoolExecutor(max_workers=len(sources) or 1) as pool:
+        return dict(pool.map(one, sources))
 
 
 def main(argv=None) -> int:
@@ -104,9 +131,11 @@ def main(argv=None) -> int:
     sink, ok, error = DbSink(conn, run_id), False, None
     try:
         ok = collect(fetcher, queries, limits, sink)
-        for source in details.EXTRACTORS:
-            if any(q.source == source for q in queries):  # only sources that passed the permission gate and --only
-                print(f"{source} details:", dict(details.enrich(conn, fetcher, run_id, source)))
+        conn.commit()  # the detail workers use their own connections and must see the new listings
+        # only sources that passed the permission gate and --only
+        wanted = [source for source in details.EXTRACTORS if any(q.source == source for q in queries)]
+        for source, counts in enrich_sources(os.environ["DATABASE_URL"], fetcher, run_id, wanted).items():
+            print(f"{source} details:", counts)
     except Exception as exc:
         error = repr(exc)[:500]
         conn.rollback()
@@ -115,7 +144,13 @@ def main(argv=None) -> int:
         t = sink.totals
         db.finish_run(conn, run_id, ok, t["seen"], t["new"], t["changed"], error)
     print(f"run {run_id}: seen={t['seen']} new={t['new']} changed={t['changed']} ok={ok}")
-    return 0 if ok else 1
+    storage.record(conn)
+    space = storage.status(conn)
+    print(
+        f"storage: {space['level']}, {storage.mb(space['bytes'])} of {storage.mb(space['limit'])} ({space['share']}%)"
+    )
+    # running out of space must turn the run red before writes start failing
+    return 0 if ok and space["level"] != "critical" else 1
 
 
 if __name__ == "__main__":

@@ -16,7 +16,8 @@ def connect(url: str, **kwargs) -> psycopg.Connection:
     return psycopg.connect(url, prepare_threshold=None, **kwargs)
 
 
-def migrate(conn) -> list[str]:
+def migrate(conn, only=None) -> list[str]:
+    """Apply the pending migrations; `only` limits them to those names (restoring an older backup)."""
     applied = []
     with conn.cursor() as cur:
         cur.execute(
@@ -26,7 +27,7 @@ def migrate(conn) -> list[str]:
         cur.execute("select version from schema_migrations")
         done = {row[0] for row in cur.fetchall()}
         for path in sorted(MIGRATIONS.glob("*.sql")):
-            if path.name not in done:
+            if path.name not in done and (only is None or path.name in only):
                 cur.execute(path.read_text())
                 cur.execute("insert into schema_migrations(version) values (%s)", (path.name,))
                 applied.append(path.name)

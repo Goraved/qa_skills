@@ -1,6 +1,5 @@
 """Local analytics UI over the corpus in Postgres: `python -m corpus_ui` (DATABASE_URL in the environment)."""
 
-import hmac
 import json
 import os
 import re
@@ -9,10 +8,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
+import psycopg
 from flask import Flask, Response, abort, render_template, request, send_from_directory
 
 from collector import db
-from corpus_ui import data, export, report, stats
+from corpus_ui import export, guide, report, snapshot, stats
 
 ROOT = Path(__file__).resolve().parent.parent
 # Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
@@ -24,24 +24,22 @@ DOU_SALARY_REPORTS = (
 )
 
 
-@app.before_request
-def gate():
-    """The deployed site holds raw vacancy texts, so it is private: HTTP Basic with UI_PASSWORD (any user name).
-    On Vercel a missing password closes the site instead of opening it; locally it stays open."""
-    password = os.environ.get("UI_PASSWORD")
-    if not password:
-        return Response("UI_PASSWORD is not set", 503) if os.environ.get("VERCEL") else None
-    auth = request.authorization
-    if auth and hmac.compare_digest((auth.password or "").encode(), password.encode()):
-        return None
-    return Response("Потрібен пароль", 401, {"WWW-Authenticate": 'Basic realm="QA SKILLS", charset="UTF-8"'})
+@app.after_request
+def noindex(resp):
+    """The site is open to everyone but stays out of search engines for now."""
+    if request.endpoint != "static":
+        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return resp
 
 
 @app.after_request
-def private(resp):
-    if request.endpoint != "static":
-        resp.headers.setdefault("Cache-Control", "private, no-store")
-        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+def shared_cache(resp):
+    """Everything is public and read-only and the data changes a few times a day, so the CDN may answer for 5 minutes
+    (and serve the old copy while it refreshes). That keeps repeated and automated requests away from the database."""
+    if resp.status_code == 200 and request.method == "GET" and request.endpoint not in (None, "static", "favicon"):
+        resp.headers.setdefault("Cache-Control", "public, max-age=0, s-maxage=300, stale-while-revalidate=3600")
+    elif resp.status_code >= 400:
+        resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
 
@@ -51,15 +49,18 @@ def favicon():
 
 
 def connect():
-    return db.connect(os.environ["DATABASE_URL"])
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        abort(503, "Сайт не налаштовано: немає змінної середовища DATABASE_URL.")
+    return db.connect(url)
 
 
 def corpus():
     """One snapshot per 60 s; the corpus changes a few times a day."""
-    if time.time() - _cache["at"] > 60 or request.args.get("refresh"):
+    if time.time() - _cache["at"] > 60:  # no forced reload from the URL: anonymous visitors could hammer the DB
         conn = connect()
         try:
-            _cache["value"] = data.load(conn)
+            _cache["value"] = snapshot.load(conn)
         finally:
             conn.close()
         _cache["at"] = time.time()
@@ -96,6 +97,51 @@ def period_label(f):
     return f"до {fmt(f['end'] - timedelta(days=1))}" if f["end"] else "весь час"
 
 
+PRESETS = (("7 днів", 7), ("30 днів", 30), ("Весь час", None))
+CATEGORY_LABELS = {
+    "language": "Мови", "web_automation": "Веб-автоматизація", "mobile_automation": "Мобільна автоматизація",
+    "mobile_tool": "Мобільні інструменти", "test_framework": "Тестові фреймворки", "bdd": "BDD",
+    "api_tool": "API-інструменти", "protocol": "Протоколи", "perf_tool": "Навантаження", "ci_cd": "CI/CD",
+    "build_tool": "Збірка", "vcs": "Контроль версій", "infra": "Інфраструктура", "cloud": "Хмари",
+    "device_cloud": "Ферми пристроїв", "os": "Операційні системи", "database": "Бази даних",
+    "messaging": "Черги повідомлень", "observability": "Моніторинг", "web_basics": "Веб-основи", "network": "Мережі",
+    "embedded": "Embedded", "compliance": "Стандарти", "business_systems": "Бізнес-системи",
+    "office_tools": "Офісні інструменти", "analytics": "Аналітика", "domain_knowledge": "Доменні знання",
+    "collaboration": "Співпраця", "dev_framework": "Фреймворки розробки", "issue_tracking": "Трекери задач",
+    "test_management": "Тест-менеджмент", "documentation": "Документація", "debug_tool": "Налагодження",
+    "security": "Безпека", "testing_type": "Види тестування", "process": "Процеси", "methodology": "Методології",
+    "certification": "Сертифікати", "architecture": "Архітектура", "ai_usage": "AI-інструменти",
+    "ai_testing": "Тестування AI", "ai_mention": "Згадка AI", "ml": "ML",
+}  # fmt: skip
+SECTION_LABELS = {
+    "title": "назва", "requirements": "вимоги", "nice_to_have": "буде плюсом", "responsibilities": "обов'язки",
+    "offer": "пропозиція", "company": "про компанію", "unknown": "не визначено",
+}  # fmt: skip
+STALE_HOURS = 14  # the same limit collector.health uses: two missed runs
+
+
+@app.template_filter("cat")
+def category_label(value):
+    """Ukrainian name of a skill category on the pages; CSV exports keep the stable keys."""
+    return CATEGORY_LABELS.get(value, value)
+
+
+@app.template_filter("section")
+def section_label(value):
+    return SECTION_LABELS.get(value, value)
+
+
+def presets():
+    """(label, href, active) for the period switch; the period is in UTC like every other date here."""
+    today = datetime.now(UTC).date()
+    frm, to = request.args.get("from", ""), request.args.get("to", "")
+    out = []
+    for label, days in PRESETS:
+        start = (today - timedelta(days=days - 1)).isoformat() if days else ""
+        out.append((label, request.path + qs(**{"from": start, "to": ""}), frm == start and not to))
+    return out
+
+
 def qs(**over):
     """The current scope and period as a query string, so navigation keeps them; `over` adds or replaces keys."""
     p = {
@@ -104,7 +150,13 @@ def qs(**over):
         "to": request.args.get("to", ""),
     }
     p.update(over)
-    return "?" + urlencode({k: v for k, v in p.items() if v not in ("", None)})
+    # filters that belong to the current page survive a period change
+    keep = [
+        (k, v)
+        for k, v in request.args.items(multi=True)
+        if over and k in ("q", "source", "cat", "level", "remote", "by", "v") and v
+    ]
+    return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
 
 
 @app.template_filter("uk")
@@ -118,6 +170,17 @@ def thousands(value):
     return f"{value:,}".replace(",", " ") if isinstance(value, int) else value
 
 
+def _custom_period():
+    """Label of the date picker when the period is not one of the presets."""
+    if not (request.args.get("from") or request.args.get("to")) or any(on for _l, _h, on in presets()):
+        return None
+    try:
+        start, end = export.parse_period(request.args.get("from") or None, request.args.get("to") or None)
+    except ValueError:
+        return None
+    return period_label({"start": start, "end": end})
+
+
 @app.context_processor
 def common():
     return {
@@ -126,8 +189,51 @@ def common():
         "qs": qs,
         "from_": request.args.get("from", ""),
         "to_": request.args.get("to", ""),
+        "presets": presets(),
+        "custom_period": _custom_period(),
         "dou_reports": DOU_SALARY_REPORTS,
+        "page_help": guide.HELP.get(request.endpoint),
     }
+
+
+# ------------------------------------------------------------------------------------------------ errors
+ERRORS = {
+    400: ("Не той запит", "Дата має бути у форматі РРРР-ММ-ДД, а початок періоду — не пізніше за кінець."),
+    404: ("Сторінку не знайдено", "Такої сторінки немає: можливо, вакансію чи навичку вже прибрано з вибірки."),
+    500: ("Щось зламалося", "Сервер не зміг побудувати сторінку. Спробуйте ще раз за хвилину."),
+    503: ("База зараз недоступна", "Не вдалося прочитати дані. Зазвичай допомагає повторити за кілька секунд."),
+}
+
+
+def _error(code, text=None):
+    title, default = ERRORS[code]
+    return render_template("error.html", code=code, title=title, text=text or default), code
+
+
+@app.errorhandler(400)
+def bad_request(_exc):
+    return _error(400)
+
+
+@app.errorhandler(404)
+def not_found(_exc):
+    return _error(404)
+
+
+@app.errorhandler(503)
+def unavailable(exc):
+    return _error(503, exc.description if "DATABASE_URL" in str(exc.description) else None)
+
+
+@app.errorhandler(psycopg.OperationalError)
+def database_down(exc):
+    app.logger.error("database unavailable: %s", type(exc).__name__)  # the message can carry the connection string
+    return _error(503)
+
+
+@app.errorhandler(500)
+def server_error(_exc):
+    return _error(500)
 
 
 # ------------------------------------------------------------------------------------------------ pages
@@ -146,20 +252,23 @@ def overview():
         for m in s["matrix"]
     ]
     m = stats.market(rows)
-    skills = stats.skill_table(rows)["rows"][:15]
+    skills = stats.skill_table(rows)["rows"][:10]
     last = c["runs"][0] if c["runs"] else None
+    share = lambda name: stats.pct(sum(1 for g in info.values() if name in g["skills"]), len(info))
+    finished = next((r[3] for r in c["runs"] if r[4] == "ok" and r[3]), None)
+    age = (datetime.now(UTC) - finished).total_seconds() / 3600 if finished else 0
     kpis = {
+        "auto_pct": share("Test automation"),
+        "manual_pct": share("Manual testing"),
+        "ai_pct": stats.ai(rows)["uses_pct"],
         "groups": len(info),
         "listings": len(rows),
         "companies": len({g["company"] for g in info.values() if g["company"] != "?"}),
-        "cross": o["cross_groups"],
-        "cross_pct": stats.pct(o["cross_groups"], len(info)),
     }
     return render_template(
         "overview.html",
-        c=c,
-        o=o,
         k=kpis,
+        stale=round(age) if age > STALE_HOURS else None,
         f=f,
         last=last,
         findings=stats.insights(rows),
@@ -242,6 +351,35 @@ def companies():
     return render_template("companies.html", rows=stats.companies(rows, 60))
 
 
+@app.route("/compare")
+def compare():
+    _c, _f, rows = scoped()
+    by = request.args.get("by", "level")
+    if by not in stats.SEGMENTS:
+        abort(404)
+    values = stats.segment_values(rows, by)
+    value = request.args.get("v", "")
+    if value not in {v for v, _n in values}:  # the kind of segment changed, or the period no longer has this value
+        value = values[0][0] if values else ""
+    return render_template(
+        "compare.html",
+        by=by,
+        value=value,
+        values=values,
+        kinds={k: label for k, (label, _key) in stats.SEGMENTS.items()},
+        d=stats.compare(rows, by, value) if value else None,
+    )
+
+
+@app.route("/companies/<path:name>")
+def company(name):
+    _c, _f, rows = scoped()
+    d = stats.compare(rows, "company", name)
+    if not d["n"]:
+        abort(404)
+    return render_template("compare.html", by="company", value=name, d=d, single=True)
+
+
 @app.route("/competition")
 def competition():
     _c, _f, rows = scoped()
@@ -267,22 +405,58 @@ def salaries():
     return render_template("salaries.html", m=stats.market(rows), levels=lv)
 
 
+def data_dictionary():
+    """(title, file name, [(column, meaning)]) of every dataset. The column lists are kept in step by a test."""
+    return [
+        (export.DATASETS[name][0], name, [(c, guide.describe(c)) for c in columns])
+        for name, columns in export.COLUMN_NAMES.items()
+    ]
+
+
+@app.route("/guide")
+def guide_page():
+    return render_template(
+        "guide.html",
+        questions=guide.QUESTIONS,
+        terms=guide.TERMS,
+        limits=guide.LIMITS,
+        examples=guide.SQL_EXAMPLES,
+        dictionary=data_dictionary(),
+        root=request.url_root,
+    )
+
+
 @app.route("/quality")
 def quality():
     c, _f, rows = scoped()
-    return render_template("quality.html", q=stats.quality(rows, c["coverage"]))
+    return render_template("quality.html", q=stats.quality(rows, c["coverage"]), space=c.get("storage"))
 
 
 @app.route("/vacancies")
 def vacancies():
     _c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
+    level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
     found = [
         r
         for r in rows
-        if (not source or r["source"] == source) and (not q or q in r["title"].lower() or q in r["company"].lower())
+        if (not source or r["source"] == source)
+        and (not q or q in r["title"].lower() or q in r["company"].lower())
+        and (not level or level in [stats.LEVEL_NAMES[x] for x in r["levels"]])
+        and (not remote or r["remote"])
     ]
-    return render_template("vacancies.html", rows=found[:300], total=len(found), q=q, source=source)
+    return render_template(
+        "vacancies.html",
+        rows=sorted(found, key=lambda r: r["first_seen"], reverse=True)[:200],
+        total=len(found),
+        q=q,
+        source=source,
+        level=level,
+        levels=list(stats.LEVEL_NAMES.values()),
+        remote=remote,
+        asked=stats.skill_table(found)["rows"][:10],
+        groups=len({r["group"] for r in found}),
+    )
 
 
 @app.route("/vacancy/<source>/<ext>")
@@ -317,20 +491,27 @@ def _streamed(make, conn):
 
     def chunks():
         try:
+            yield b""  # consumed right below: close() on a generator that never started would skip the finally
             yield first
             yield from it
         finally:
             conn.close()
 
-    return chunks()
+    stream = chunks()
+    next(stream)
+    return stream
 
 
 def _label():
     return f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
 
 
+def _excel():
+    return request.args.get("excel") == "1"
+
+
 def _csv(name, cols, rows):
-    return _file(export.to_csv(cols, rows), "text/csv", f"qa_skills_{name}_{_label()}.csv")
+    return _file(export.to_csv(cols, rows, _excel()), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
 
 def _meta(c, f):
@@ -359,8 +540,9 @@ def export_page():
             conn.close()
     return render_template(
         "export.html",
-        datasets=export.DATASETS,
-        tables=list(export.TABLES),
+        datasets=export.datasets(),
+        tables=export.TABLE_ABOUT,
+        excel=_excel(),
         counts=counts,
         sources=export.SOURCES,
         chosen=f["sources"],
@@ -371,13 +553,13 @@ def export_page():
 def export_csv(name):
     if name not in export.DATASETS:
         abort(404)
-    f, c, conn = filters(), corpus(), connect()
+    f, c, conn, excel = filters(), corpus(), connect(), _excel()
 
     def rows():
         cols, data_rows = export.dataset(
             conn, name, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), stream=True
         )
-        return export.csv_chunks(cols, data_rows)
+        return export.csv_chunks(cols, data_rows, excel=excel)
 
     return _file(_streamed(rows, conn), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
@@ -395,7 +577,8 @@ def export_zip():
 def table_csv(name):
     if name not in export.TABLES:
         abort(404)
-    _c, _f, rows = scoped()
+    _c, f, rows = scoped()
+    rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
     return _csv(name, *export.TABLES[name](rows))
 
 

@@ -9,10 +9,11 @@ import csv
 import io
 import itertools
 import json
+import os
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 
-from corpus_ui import stats
+from corpus_ui import guide, stats
 
 SOURCES = ("dou", "djinni", "robota")
 _cursor_ids = itertools.count()
@@ -33,8 +34,10 @@ def parse_period(frm: str | None, to: str | None):
     return start, end
 
 
-def cell(value):
+def cell(value, comma=False):
     """One CSV cell. Text starting with = + - @ gets a leading apostrophe so a spreadsheet does not run it as a formula."""
+    if comma and isinstance(value, float):
+        return str(value).replace(".", ",")
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -50,14 +53,16 @@ def cell(value):
     return value
 
 
-def csv_chunks(columns, rows, size=65536):
-    """The CSV as byte chunks of about `size` characters, so a large export never sits in memory whole."""
+def csv_chunks(columns, rows, size=65536, excel=False):
+    """The CSV as byte chunks of about `size` characters, so a large export never sits in memory whole.
+
+    `excel` is for a spreadsheet set to a Ukrainian locale: semicolons between cells, commas in decimals."""
     out = io.StringIO()
     out.write("﻿")  # BOM: spreadsheets otherwise read UTF-8 Ukrainian text as Latin-1
-    w = csv.writer(out)
+    w = csv.writer(out, delimiter=";" if excel else ",")
     w.writerow(columns)
     for row in rows:
-        w.writerow([cell(v) for v in row])
+        w.writerow([cell(v, excel) for v in row])
         if out.tell() >= size:
             yield out.getvalue().encode("utf-8")
             out.seek(0)
@@ -65,8 +70,8 @@ def csv_chunks(columns, rows, size=65536):
     yield out.getvalue().encode("utf-8")
 
 
-def to_csv(columns, rows) -> bytes:
-    return b"".join(csv_chunks(columns, rows))
+def to_csv(columns, rows, excel=False) -> bytes:
+    return b"".join(csv_chunks(columns, rows, excel=excel))
 
 
 def _sql(conn, query, start, end, sources, stream=False):
@@ -90,35 +95,7 @@ def _drain(cur):
 
 
 def listings(conn, rows, start, end, sources):
-    cols = [
-        "source",
-        "external_id",
-        "url",
-        "title",
-        "company",
-        "group_id",
-        "first_seen_at",
-        "last_seen_at",
-        "published_at",
-        "source_date_raw",
-        "levels",
-        "roles",
-        "salary_usd_min",
-        "salary_usd_max",
-        "work_format",
-        "domain",
-        "experience",
-        "english",
-        "views",
-        "applications",
-        "applications_window_days",
-        "salary_level",
-        "skill_count",
-        "skills",
-        "qa_like",
-        "text_source",
-        "analysed",
-    ]
+    cols = COLUMN_NAMES["listings"]
     names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
     out = []
     for r in stats.filter_period(rows, start, end):
@@ -141,6 +118,8 @@ def listings(conn, rows, start, end, sources):
                 r["roles"],
                 sal[0],
                 sal[1],
+                r["place"],
+                r["remote"],
                 r["work_format"],
                 r["domain"],
                 r["experience"],
@@ -160,11 +139,15 @@ def listings(conn, rows, start, end, sources):
 
 
 _SKILLS_SQL = (
-    "select l.source, l.external_id, l.title, l.first_seen_at, l.last_seen_at, s.name as skill, s.category, v.section, "
+    "select l.source, l.external_id, g.group_id, l.title, l.first_seen_at, l.last_seen_at, s.name as skill, "
+    "s.category, v.section, "
     "v.mentions, v.evidence, v.dict_version from vacancy_skills v join skills s using (skill_id) "
     "join listings l on l.source = v.source and l.external_id = v.external_id and l.current_hash = v.content_hash "
+    "left join vacancy_match_groups g on g.source = l.source and g.external_id = l.external_id "
+    "and g.match_run_id = (select match_run_id from vacancy_match_latest) "
     f"where v.dict_version = {_LATEST_DICT} and {_ACTIVE} order by l.source, l.external_id, s.name, v.section"
 )
+_SKILLS_PUBLIC_SQL = _SKILLS_SQL.replace("v.mentions, v.evidence, ", "v.mentions, ")
 _RAW_SQL = (
     "select r.source, r.external_id, l.title, r.fetched_at, r.run_id, r.query_id, r.content_hash, r.raw_payload_hash, "
     "r.redaction_version, r.redaction_count, r.payload from raw_items r "
@@ -172,6 +155,7 @@ _RAW_SQL = (
     "where r.fetched_at >= %(frm)s and r.fetched_at < %(to)s and (%(src)s::text[] is null or r.source = any(%(src)s::text[])) "
     "order by r.source, r.external_id, r.fetched_at"
 )
+_RAW_PUBLIC_SQL = _RAW_SQL.replace(", r.payload from", " from")
 _OBS_SQL = (
     "select o.source, o.external_id, l.title, o.observed_at, o.run_id, o.query_id, o.views_raw, o.views, o.applications_raw, "
     "o.applications, o.applications_window_days, o.salary_level, o.source_updated_raw, o.payload::text as payload "
@@ -236,6 +220,112 @@ DATASETS = {
 }
 
 
+# the columns of each raw dataset, for the data dictionary on the guide page (no database needed to show it)
+_LISTING_KEY = ["source", "external_id", "title"]
+COLUMN_NAMES = {
+    "listings": [
+        "source",
+        "external_id",
+        "url",
+        "title",
+        "company",
+        "group_id",
+        "first_seen_at",
+        "last_seen_at",
+        "published_at",
+        "source_date_raw",
+        "levels",
+        "roles",
+        "salary_usd_min",
+        "salary_usd_max",
+        "place",
+        "remote",
+        "work_format",
+        "domain",
+        "experience",
+        "english",
+        "views",
+        "applications",
+        "applications_window_days",
+        "salary_level",
+        "skill_count",
+        "skills",
+        "qa_like",
+        "text_source",
+        "analysed",
+    ],
+    "skills": [
+        "source",
+        "external_id",
+        "group_id",
+        "title",
+        "first_seen_at",
+        "last_seen_at",
+        "skill",
+        "category",
+        "section",
+        "mentions",
+        "evidence",
+        "dict_version",
+    ],
+    "raw_items": [
+        *_LISTING_KEY,
+        "fetched_at",
+        "run_id",
+        "query_id",
+        "content_hash",
+        "raw_payload_hash",
+        "redaction_version",
+        "redaction_count",
+        "payload",
+    ],
+    "observations": [
+        *_LISTING_KEY,
+        "observed_at",
+        "run_id",
+        "query_id",
+        "views_raw",
+        "views",
+        "applications_raw",
+        "applications",
+        "applications_window_days",
+        "salary_level",
+        "source_updated_raw",
+        "payload",
+    ],
+    "groups": ["match_run_id", "group_id", "source", "external_id", "title", "first_seen_at", "last_seen_at"],
+    "query_runs": [
+        "run_id",
+        "query_id",
+        "source",
+        "requested_at",
+        "http_status",
+        "response_count",
+        "source_limit",
+        "is_saturated",
+        "coverage_status",
+        "error",
+    ],
+}
+
+
+def datasets():
+    """The registry for this deployment. The public site (Vercel) does not republish vacancy descriptions: its raw
+    versions carry ids, hashes and times only. Run the app locally, with your own DATABASE_URL, for the full texts."""
+    if not os.environ.get("VERCEL"):
+        return DATASETS
+    skills_about = "Один рядок на оголошення × навичка × розділ тексту, із категорією та кількістю згадок. Поточна версія словника."
+    about = (
+        "Усі збережені версії оголошень: хеші, запуск, запит і час збирання. Тексти вакансій публічний сайт не "
+        "віддає, вони є на сайті джерела."
+    )
+    return {
+        **DATASETS,
+        "skills": (DATASETS["skills"][0], skills_about, _SKILLS_PUBLIC_SQL),
+        "raw_items": ("Версії оголошень (без текстів)", about, _RAW_PUBLIC_SQL),
+    }
+
+
 def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=False):
     """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope.
     With `stream` the rows are a lazy iterator over a server-side cursor; the caller must stay inside the transaction."""
@@ -244,7 +334,7 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=F
         cols, rows = listings(conn, corpus_rows, start, end, sources)
         keyed = cols.index("source"), cols.index("external_id")
     else:
-        cols, rows = _sql(conn, DATASETS[name][2], start, end, sources, stream)
+        cols, rows = _sql(conn, datasets()[name][2], start, end, sources, stream)
         keyed = (cols.index("source"), cols.index("external_id")) if "external_id" in cols else None
     if qa_keys is not None and keyed:
         pick = (r for r in rows if (r[keyed[0]], r[keyed[1]]) in qa_keys)
@@ -254,7 +344,7 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=F
 
 def count(conn, name, corpus_rows, start, end, sources, qa_keys=None):
     """Rows of a dataset without pulling its texts: SQL datasets keyed by listing send only (source, external_id)."""
-    query = DATASETS[name][2]
+    query = datasets()[name][2]
     if query is None:
         return len(dataset(conn, name, corpus_rows, start, end, sources, qa_keys)[1])
     start = start or datetime(1970, 1, 1, tzinfo=UTC)
@@ -370,7 +460,77 @@ def _insights_table(rows):
     )
 
 
+def _vacancies_table(rows):
+    names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
+    cols = [
+        "group_id",
+        "title",
+        "company",
+        "levels",
+        "place",
+        "remote",
+        "salary_usd_min",
+        "salary_usd_max",
+        "sources",
+        "listings",
+        "first_seen",
+        "last_seen",
+        "views",
+        "applications",
+        "skill_count",
+        "skills",
+    ]
+    return cols, [
+        (
+            v["group_id"],
+            v["title"],
+            v["company"],
+            [names[x] for x in v["levels"]],
+            v["place"],
+            v["remote"],
+            *v["salary"],
+            v["sources"],
+            v["listings"],
+            v["first_seen"],
+            v["last_seen"],
+            v["views"],
+            v["applications"],
+            len(v["skills"]),
+            v["skills"],
+        )
+        for v in stats.vacancies(rows)
+    ]
+
+
+def _timeline_table(rows):
+    t = stats.timeline(rows)
+    return ["day", "new_listings", "active_listings"], list(zip(t["days"], t["first"], t["active"], strict=True))
+
+
+def _skill_trend_table(rows):
+    return ["day", "skill", "groups", "active_groups", "pct_of_groups"], stats.skill_trend(rows)
+
+
+TABLE_ABOUT = {
+    "vacancies": "Один рядок на вакансію без дублів: компанія, рівні, місто, зарплата, навички. Найзручніше для зведених таблиць.",
+    "skill_trend": "День × навичка: у скількох активних вакансіях вона була. Для графіків динаміки.",
+    "timeline": "Нові та активні оголошення за днями.",
+    "insights": "Висновки з головної сторінки з чисельником і знаменником.",
+    "skills": "Навички та частка вакансій, із розбивкою за сайтами.",
+    "levels": "Навичка × рівень.",
+    "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
+    "skill_pairs": "Найчастіші пари навичок.",
+    "ai_levels": "Згадки AI за рівнями.",
+    "companies": "Компанії, кількість вакансій і головні навички.",
+    "competition": "Перегляди й відгуки Djinni за зрізами.",
+    "market": "Рівні, ролі, компанії та поля Djinni.",
+    "quality": "Повнота даних за джерелами.",
+}
+
 TABLES = {
+    "vacancies": _vacancies_table,
+    "skill_trend": _skill_trend_table,
+    "timeline": _timeline_table,
     "insights": _insights_table,
     "skills": _skills_table,
     "levels": _levels_table,
@@ -439,6 +599,7 @@ def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
             cols, rows = build(scoped)
             counts[f"analytics/{name}.csv"] = len(rows)
             z.writestr(f"analytics/{name}.csv", to_csv(cols, rows))
+        z.writestr("data_dictionary.csv", to_csv(["column", "meaning"], guide.COLUMNS.items()))
         z.writestr("README.txt", readme(meta, counts))
     yield sink.drain()
 
@@ -453,6 +614,7 @@ def readme(meta, counts):
         "",
         "raw/ — сирі набори з бази (оголошення, навички з доказами, тексти, метрики, групи дедуплікації, покриття збору).",
         "analytics/ — таблиці зі сторінок сайту за той самий період і вибірку.",
+        "data_dictionary.csv — що означає кожне поле.",
         "",
         "Примітки:",
         "- Оголошення «в періоді» — активні: вперше побачені до кінця періоду й востаннє після його початку.",
