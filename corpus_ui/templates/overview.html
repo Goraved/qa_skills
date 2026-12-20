@@ -1,8 +1,7 @@
 {% extends "base.html" %}{% from "_m.html" import bars, csv, how with context %}
 {% block title %}Головне{% endblock title %}
 {% block head %}<h1>Ринок QA-вакансій</h1>
-<p class="lede">{{ period|capitalize }}: {{ k.groups|thousands }} вакансій з {{ k.listings|thousands }} оголошень. Дублі між сайтами об'єднано.
- {% if last %}Оновлено <time datetime="{{ last[2].isoformat() }}" data-rel>{{ last[2].strftime('%d.%m.%Y %H:%M') }} UTC</time>.{% endif %}</p>{% endblock head %}
+<p class="lede">{{ period|capitalize }}: {{ k.groups|thousands }} вакансій з {{ k.listings|thousands }} оголошень. Дублі між сайтами об'єднано.</p>{% endblock head %}
 {% block actions %}{{ csv('insights', 'Висновки в CSV') }}<a class="btn small primary" href="/report{{ qs() }}">Звіт PDF</a>{% endblock actions %}
 {% block body %}
 {% if stale %}<p class="callout" role="note" data-toast="Дані застаріли: останній успішний збір {{ stale }} год тому."><b>Дані застаріли.</b> Останній успішний збір був {{ stale }} год тому.</p>{% endif %}
@@ -10,7 +9,7 @@
 {% if not k.groups %}<p class="empty">Немає оголошень за вибрані фільтри. Змініть період або вибірку.</p>{% else %}
 <dl class="kpis">
  <div class="kpi"><dt>Вакансій</dt><dd><span class="num">{{ k.groups|thousands }}</span><small>з {{ k.listings|thousands }} оголошень</small></dd></div>
- <div class="kpi"><dt>Компаній</dt><dd><span class="num">{{ k.companies|thousands }}</span><small>з відомою назвою</small></dd></div>
+ <div class="kpi"><dt>Роботодавців</dt><dd><span class="num">{{ k.companies|thousands }}</span><small>без агенцій і NDA</small></dd></div>
  <div class="kpi"><dt>Просять автоматизацію</dt><dd><span class="num">{{ k.auto_pct|uk }}%</span><small>ручне тестування: {{ k.manual_pct|uk }}%</small></dd></div>
  <div class="kpi"><dt>Згадують AI</dt><dd><span class="num">{{ k.ai_pct|uk }}%</span><small>інструменти чи тестування AI</small></dd></div>
 </dl>

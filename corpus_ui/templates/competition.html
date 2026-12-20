@@ -6,10 +6,10 @@
 {% block body %}
 {% if not c.all %}<p class="empty">Немає оголошень Djinni з переглядами й відгуками за вибрані фільтри.</p>{% else %}
 <p class="callout info small" role="note">Це останні значення на момент збору, а не значення за вибраний період, і один знімок. Динаміку й швидкість зростання покаже лише накопичена історія.</p>
-{% macro line(name, s) %}{% if s %}<tr><td>{{ name }}</td><td class="n">{{ s.n }}</td><td class="n">{{ s.views }}</td><td class="n">{{ s.applications }}</td><td class="n">{{ s.per100|uk }}</td></tr>{% endif %}{% endmacro %}
-<div class="tbl-wrap" tabindex="0" role="region" aria-label="Підсумок"><table><caption>Медіани по оголошеннях. «На 100» — відгуків на 100 переглядів.</caption>
- <thead><tr><th scope="col">Вибірка</th><th scope="col" class="n">Оголошень</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th></tr></thead>
- <tbody>{{ line('усі з метриками', c.all) }}{{ line('відгуки за 30 днів', c.window) }}{{ line('відгуки за весь час', c.alltime) }}</tbody></table></div>
+{% macro line(name, s, daily=True) %}{% if s %}<tr><td>{{ name }}</td><td class="n">{{ s.n }}</td><td class="n">{{ s.views }}</td><td class="n">{{ s.applications }}</td><td class="n">{{ s.per100|uk }}</td><td class="n">{{ s.per_day|uk if daily and s.per_day is not none else '—' }}</td></tr>{% endif %}{% endmacro %}
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Підсумок"><table><caption>Медіани по оголошеннях. «На 100» — відгуків на 100 переглядів. «За день» — відгуків за день: за останні 30 днів для давніших вакансій, від публікації для новіших. Це різні вікна, тому «за день» порівнюйте лише в межах одного рядка лічильника.</caption>
+ <thead><tr><th scope="col">Вибірка</th><th scope="col" class="n">Оголошень</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th><th scope="col" class="n">За день</th></tr></thead>
+ <tbody>{{ line('усі з метриками', c.all, daily=False) }}{{ line('відгуки за 30 днів', c.window) }}{{ line('відгуки за весь час', c.alltime) }}</tbody></table></div>
 {% if n_pts %}<h2>Перегляди й відгуки кожного оголошення</h2>
 <section class="panel chart" aria-labelledby="h-sc"><p class="small mut" id="h-sc">Кожна точка — оголошення Djinni з відгуками за 30 днів. Фігура позначає формат роботи, шкали логарифмічні. Наведіть курсор або перейдіть Tab, щоб побачити вакансію.</p>
  <div class="legend" id="scatter-legend" role="group" aria-label="Формати роботи"></div><div id="scatter"></div>
@@ -19,8 +19,8 @@
 {% for title, rows in [('За форматом роботи', c.by_format), ('За рівнем у назві', c.by_level), ('За галуззю', c.by_domain)] %}
 <section class="panel"><h3>{{ title }}</h3>
 <p class="cap mut small">Лише групи з 4+ оголошеннями.</p>
-{% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table class="sortable"><thead><tr><th scope="col">Група</th><th scope="col" class="n">n</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th></tr></thead>
-<tbody>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n" data-v="{{ r.per100 }}">{{ r.per100|uk }}</td></tr>{% endfor %}</tbody></table></div>
+{% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table class="sortable"><thead><tr><th scope="col">Група</th><th scope="col" class="n">n</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th><th scope="col" class="n">За день</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n" data-v="{{ r.per100 }}">{{ r.per100|uk }}</td><td class="n" data-v="{{ r.per_day or 0 }}">{{ r.per_day|uk if r.per_day is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty">Замало оголошень.</p>{% endif %}</section>{% endfor %}
 </div>
 <div class="grid mt5">

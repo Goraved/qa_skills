@@ -422,12 +422,14 @@
 
   /* "14 год тому" next to the absolute date that is already in the HTML */
   const relative = new Intl.RelativeTimeFormat("uk", { numeric: "auto" });
+  /* "Kiev" is the spelling every browser knows; older ones throw on "Europe/Kyiv" */
+  const kyiv = new Intl.DateTimeFormat("uk", { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   const ago = (node) => {
-    const min = (Date.parse(node.dateTime) - Date.now()) / 60000;
-    if (!Number.isFinite(min)) return;
-    node.title = node.textContent;
-    node.textContent = Math.abs(min) < 60 ? relative.format(Math.round(min), "minute")
-      : Math.abs(min) < 2880 ? relative.format(Math.round(min / 60), "hour") : relative.format(Math.round(min / 1440), "day");
+    const at = Date.parse(node.dateTime);
+    if (!Number.isFinite(at)) return;
+    const min = (at - Date.now()) / 60000;
+    node.textContent = `${kyiv.format(at)}, ` + (Math.abs(min) < 60 ? relative.format(Math.round(min), "minute")
+      : Math.abs(min) < 2880 ? relative.format(Math.round(min / 60), "hour") : relative.format(Math.round(min / 1440), "day"));
   };
 
   function init(scope) {

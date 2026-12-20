@@ -3,6 +3,8 @@
 import re
 
 from collector import dedup, storage
+from collector.skills import choose_text
+from corpus_ui import stats
 
 QA_TITLE = re.compile(r"\bqa\b|\baqa\b|\bqc\b|sdet|quality|test|тест|якост|перевір", re.IGNORECASE)
 # titles that are clearly about software testing; enough on their own when the text is only a 250-char snippet
@@ -46,6 +48,49 @@ def is_remote(*texts) -> bool:
     return any(_REMOTE.search(t or "") for t in texts)
 
 
+_ENGLISH = re.compile(r"english|англійськ|английск", re.IGNORECASE)
+# Djinni's own scale, so a value read from text compares with a card value. Order matters: "upper-intermediate" first.
+_ENGLISH_LEVEL = re.compile(
+    r"(?P<B2>upper[\s-]*intermediate|вище (?:за )?середн\w+|выше среднего)|(?P<A2>pre[\s-]*intermediate)"
+    r"|(?P<B1>intermediate|середн(?:ій|ього|ьому|ий)|средн(?:ий|его))|(?P<C1>advanced(?! user)|fluent|fluency)"
+    r"|(?P<A1>elementary|beginner)|\b(?P<code>[ABCАВС][12])(?![\w])",
+    re.IGNORECASE,
+)
+_CYRILLIC_CODES = str.maketrans("АВС", "ABC")
+_PHRASE_END = re.compile(r"[;•·!?\n|]|\.\s")
+_YEARS = re.compile(
+    r"(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s*\+?\s*(?:[-–—]\s*\d{1,2}\s*)?\+?\s*"
+    r"(?:years?|yrs?|рок(?:и|ів|у)|рік|лет|года?)(?!\w)",
+    re.IGNORECASE,
+)
+_EXPERIENCE = re.compile(r"experience|досвід|опыт|\bQA\b|testing|тестуван|тестиров", re.IGNORECASE)
+_COMPANY_AGE = re.compile(r"market|ринк|рынк|founded|заснован|основан", re.IGNORECASE)
+
+
+def english_from_text(text: str) -> str | None:
+    """The lowest level named in the phrase of the first mention of English that names one; None without a level."""
+    for mention in _ENGLISH.finditer(text or ""):
+        before = _PHRASE_END.split(text[max(0, mention.start() - 60) : mention.start()])[-1]
+        after = _PHRASE_END.split(text[mention.end() : mention.end() + 60])[0]
+        found = [
+            m["code"].upper().translate(_CYRILLIC_CODES) if m.lastgroup == "code" else m.lastgroup
+            for m in _ENGLISH_LEVEL.finditer(f"{before} {mention[0]} {after}")
+        ]
+        if found:
+            return min(found)
+    return None
+
+
+def experience_from_text(text: str) -> float | None:
+    """Years of experience asked for: the first "N years" (the lower end of a range) that speaks of experience."""
+    for m in _YEARS.finditer(text or ""):
+        years = float(m[1].replace(",", "."))
+        near = text[max(0, m.start() - 60) : m.end() + 60]
+        if 0 < years <= 10 and _EXPERIENCE.search(near) and not _COMPANY_AGE.search(near):
+            return years
+    return None
+
+
 def load(conn) -> dict:
     facts = {f.key: f for f in dedup.load_facts(conn, texts=False)}
     run_id = conn.execute("select match_run_id from vacancy_match_latest").fetchone()
@@ -78,16 +123,33 @@ def load(conn) -> dict:
         (s, e): rest
         for s, e, *rest in conn.execute(
             "select distinct on (source, external_id) source, external_id, views, applications, "
-            "applications_window_days, salary_level, payload from vacancy_metric_observations "
+            "applications_window_days, salary_level, payload, observed_at from vacancy_metric_observations "
             "order by source, external_id, observed_at desc"
         )
     }
-    robota_city = dict(
-        conn.execute(
-            "select distinct on (external_id) external_id, payload->>'cityName' from listing_details "
-            "where source = 'robota' order by external_id, fetched_at desc"
-        ).fetchall()
-    )
+    robota = {
+        e: (city, agency)
+        for e, city, agency in conn.execute(
+            "select distinct on (external_id) external_id, payload->>'cityName', payload->>'isAgency' "
+            "from listing_details where source = 'robota' order by external_id, fetched_at desc"
+        )
+    }
+    product_keys = {
+        dedup.company_key(name)
+        for (name,) in conn.execute(
+            "select distinct payload->>'company' from vacancy_metric_observations where source = 'djinni' "
+            "and payload->'company_tags' ?| array['Продуктова компанія', 'Product']"
+        )
+    } - {None}
+    texts = {
+        (s, e): (payload, description)
+        for s, e, payload, description in conn.execute(
+            "select l.source, l.external_id, r.payload, d.payload->>'description' from listings l "
+            "join raw_items r on r.source = l.source and r.external_id = l.external_id and r.content_hash = l.current_hash "
+            "left join listing_details d on d.source = l.source and d.external_id = l.external_id "
+            "and d.for_content_hash = l.current_hash"
+        )
+    }
     published, source_date = {}, {}
     rows = []
     for s, e, title, url, first, last, pub, raw_date in conn.execute(
@@ -96,18 +158,26 @@ def load(conn) -> dict:
     ):
         published[(s, e)], source_date[(s, e)] = pub, raw_date
         f = facts[(s, e)]
-        views, apps, window, level, payload = obs.get((s, e), (None,) * 5)
+        views, apps, window, level, payload, observed = obs.get((s, e), (None,) * 6)
         payload = payload or {}
         sk = skills.get((s, e), {})
-        city = robota_city.get(e) if s == "robota" else None
+        city, agency = robota.get(e, (None, None)) if s == "robota" else (None, None)
+        company = f.company_name or f.company or "?"
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
+        # what the source states in its own field stays apart from what is only read out of the text
+        text = choose_text(*texts[(s, e)])[0] if (s, e) in texts else ""
+        english_text = None if payload.get("english") else english_from_text(text)
+        years_text = None if payload.get("experience") else experience_from_text(text)
+        card_years = re.search(r"\d+(?:\.\d+)?", payload.get("experience") or "")
+        years = float(card_years[0]) if card_years else years_text
         rows.append(
             {
                 "source": s,
                 "id": e,
                 "title": title or "",
                 "url": url,
-                "company": f.company_name or f.company or "?",
+                "company": company,
+                "company_type": stats.company_type(company, agency == "true", product_keys),
                 "group": groups.get((s, e)) or f"{s}:{e}",
                 "levels": sorted(f.levels),
                 "roles": sorted(f.roles),
@@ -129,10 +199,15 @@ def load(conn) -> dict:
                 "domain": payload.get("domain"),
                 "experience": payload.get("experience"),
                 "english": payload.get("english"),
+                "english_text": english_text,
+                "experience_text": years_text,
+                "level_by_experience": None if f.levels else stats.level_from_experience(years),
                 "views": views,
                 "applications": apps,
                 "window": window,
                 "salary_level": level,
+                "per_day": stats.applications_per_day(apps, window, pub, observed),
+                "republished": stats.republished(window, pub, observed),
             }
         )
     coverage = conn.execute(

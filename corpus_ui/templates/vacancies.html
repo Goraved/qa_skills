@@ -1,20 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Вакансії{% endblock title %}
-{% set page_fields = ('q', 'source', 'level', 'remote') %}
+{% set page_fields = ('q', 'source', 'level', 'remote', 'age') %}
 {% block head %}<h1>Вакансії</h1>
 <p class="lede">{{ total|thousands }} оголошень, {{ groups|thousands }} вакансій без дублів{% if total > rows|length %}; показано перші {{ rows|length }}{% endif %}.</p>{% endblock head %}
 {% block actions %}<a class="btn small" href="/export/listings.csv{{ qs() }}" download>Усі оголошення CSV</a>{% endblock actions %}
 {% block pagefilters %}<label class="field" for="vq">Знайти <input id="vq" type="search" name="q" value="{{ q }}" placeholder="назва або компанія"></label>
  <label class="field" for="vl">Рівень <select id="vl" name="level"><option value="">будь-який</option>{% for x in levels %}<option {{ 'selected' if x == level }}>{{ x }}</option>{% endfor %}</select></label>
  <label class="field" for="vs">Сайт <select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></label>
+ <label class="field" for="va">Опубліковано <select id="va" name="age"><option value="">будь-коли</option>{% for d in [3, 7, 14, 30] %}<option value="{{ d }}" {{ 'selected' if d == age }}>за {{ d }} дн.</option>{% endfor %}</select></label>
  <div class="checks"><label><input type="checkbox" id="vr" name="remote" value="1" {{ 'checked' if remote }}>віддалено</label></div>{% endblock pagefilters %}
 {% block body %}
-{% if asked %}<section class="panel asked" aria-labelledby="h-asked"><h3 id="h-asked">Що тут просять найчастіше</h3>
+{% if asked %}<section class="panel asked" aria-labelledby="h-asked"><h2 id="h-asked">Що тут просять найчастіше</h2>
  <p class="cap">Частка вакансій цієї вибірки.</p>
  <ul class="shares">{% for x in asked %}<li><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a> <b>{{ x.pct|uk }}%</b></li>{% endfor %}</ul></section>{% endif %}
 {% if not rows %}<p class="empty">Нічого не знайдено. Змініть запит чи фільтри.</p>{% else %}
-<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable cards"><thead><tr><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col">Сайт</th><th scope="col" class="n">Навичок</th><th scope="col">Вперше побачено</th></tr></thead>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable cards"><thead><tr><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col">Сайт</th><th scope="col" class="n">Навичок</th><th scope="col">Опубліковано</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td class="main"><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a>
-<div class="small mut">{% set facts = [r.place, 'віддалено' if r.remote and 'віддален' not in (r.place or ''), '$' ~ r.salary[0] ~ '–' ~ r.salary[1] if r.salary] %}{{ facts|select|join(' · ') }}</div></td><td>{{ r.company }}</td><td>{{ r.source }}</td>
-<td class="n" data-l="навичок">{{ r.skills|length }}</td><td class="nowrap" data-v="{{ r.first_seen.isoformat() }}"><time datetime="{{ r.first_seen.isoformat() }}" data-rel>{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</time></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<div class="small mut">{% set facts = [(r.level_by_experience ~ ' за досвідом') if r.level_by_experience, r.place, 'віддалено' if r.remote and 'віддален' not in (r.place or ''), '$' ~ r.salary[0] ~ '–' ~ r.salary[1] if r.salary] %}{{ facts|select|join(' · ') }}</div></td><td>{{ r.company }}</td><td>{{ r.source }}</td>
+<td class="n" data-l="навичок">{{ r.skills|length }}</td><td class="nowrap" data-l="опубліковано" data-v="{{ r.published.isoformat() if r.published else '' }}">{% if r.published %}{{ r.published.strftime('%d.%m.%Y') }} <span class="mut small">{{ r.published|age }}{% if r.republished %} · повторно{% endif %}</span>{% elif r.source == 'robota' and r.source_date_raw %}<span class="mut small">оновлено на robota.ua {{ r.source_date_raw[8:10] }}.{{ r.source_date_raw[5:7] }}</span>{% else %}<span class="mut small">дата невідома</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock body %}

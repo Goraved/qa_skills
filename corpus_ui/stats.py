@@ -1,10 +1,13 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
 
+import re
 from collections import Counter, defaultdict
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from itertools import combinations
 from math import sqrt
 from statistics import median
+
+from collector.dedup import company_key
 
 LEVEL_NAMES = {0: "Trainee / Intern", 1: "Junior", 2: "Middle", 3: "Senior", 4: "Lead / Head"}
 SOURCES = ("dou", "djinni", "robota")
@@ -13,6 +16,121 @@ SOURCES = ("dou", "djinni", "robota")
 def _utc(dt):
     """Naive datetimes (tests, old rows) count as UTC so they compare with the aware ones from Postgres."""
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def age_days(published, now):
+    """Whole days since the source says it was published; None when it gives no publication date (robota.ua)."""
+    return max(0, (_utc(now).date() - _utc(published).date()).days) if published else None
+
+
+# outsourcing, outstaffing and testing-service firms known well enough to be listed by hand; the rest stay unknown
+SERVICE_KEYS = frozenset(
+    company_key(n)
+    for n in (
+        "A-listware", "AgileEngine", "Akvelon", "AnyforSoft", "Binariks", "Brocoders", "Ciklum", "CoreWillSoft",
+        "DashDevs", "DevBrother", "DevCom", "Devico", "Devico Solutions", "Devox Software", "Digis", "Edvantis",
+        "ELEKS", "GlobalLogic", "GlobalLogic Ukraine", "Innovecs", "Intellias", "IT Delight", "Leobit", "Mobilunity",
+        "N-iX", "Nortal", "QA Madness", "QArea", "QATestLab", "SoftSvit", "Sombra", "Stormotion", "TechMagic",
+        "Techery", "TestMatick", "UST Ukraine",
+    )
+)  # fmt: skip
+# by name only; military recruiting centres are written in Ukrainian and stay employers
+_AGENCY_NAME = re.compile(r"recruit|staffing|talent|talanovyti|agency", re.IGNORECASE)
+_HIDDEN_NAME = re.compile(r"\bnda\b|анонім|аноним", re.IGNORECASE)
+COMPANY_TYPES = {"product": "продуктова", "service": "сервісна", "agency": "агенція", "hidden": "прихована (NDA)"}
+NOT_EMPLOYERS = ("agency", "hidden")
+
+
+def company_type(name, agency_flag=False, product_keys=frozenset()):
+    """agency_flag is robota.ua's own mark; product_keys are companies Djinni tags as product companies."""
+    if not name or name == "?":
+        return None
+    if agency_flag or _AGENCY_NAME.search(name):
+        return "agency"
+    if _HIDDEN_NAME.search(name):
+        return "hidden"
+    key = company_key(name)
+    return "service" if key in SERVICE_KEYS else "product" if key in product_keys else None
+
+
+def level_from_experience(years):
+    """A rough level for a title that names none; agrees with titled Djinni vacancies about 85% of the time."""
+    return None if years is None else "Junior" if years <= 1 else "Middle" if years <= 3 else "Senior"
+
+
+def employer(r):
+    """The company of a listing when it names an employer: not an agency, not hidden behind NDA, not missing."""
+    return r["company"] if r["company"] != "?" and r["company_type"] not in NOT_EMPLOYERS else None
+
+
+def applications_per_day(applications, window, published, observed):
+    """Djinni counts over 30 days for vacancies older than that, and since publication for newer ones."""
+    if applications is None or not (window or published):
+        return None
+    days = window or max(1, age_days(published, observed))
+    return round(applications / days, 1)
+
+
+def republished(window, published, observed):
+    """A 30-day count next to a younger date: the vacancy is older, the date is of its latest publication."""
+    return bool(window and published and age_days(published, observed) < window)
+
+
+# facts one source states and another may not: the key in a row -> label
+SHARED_FACTS = {"work_format": "Формат", "experience": "Досвід", "english": "Англійська", "domain": "Галузь"}
+
+
+def group_values(rows):
+    """gid -> {field: {value: [sources that state it]}} over the listings of one vacancy."""
+    out = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        for field in SHARED_FACTS:
+            if r[field]:
+                sources = out[r["group"]][field].setdefault(r[field], [])
+                if r["source"] not in sources:
+                    sources.append(r["source"])
+    return out
+
+
+# the first collection took everything the sites already had; none of it is news
+BACKFILL = timedelta(hours=12)
+
+
+def backfill_end(rows):
+    """Listings first seen before this came with the first collection: we do not know how long they had been there."""
+    return min((_utc(r["first_seen"]) for r in rows), default=datetime.min.replace(tzinfo=UTC)) + BACKFILL
+
+
+def by_date(rows, start):
+    """Newest first: by publication date, else by the day we first saw it; of unknown age, last.
+
+    `start` is backfill_end of the whole corpus, not of the filtered rows.
+    """
+
+    def key(r):
+        known = r["published"] or (r["first_seen"] if _utc(r["first_seen"]) > start else None)
+        return (known is not None, _utc(known or r["first_seen"]))
+
+    return sorted(rows, key=key, reverse=True)
+
+
+def changes(rows, as_of, hours=24):
+    """What the day before `as_of` (the last successful run) brought and took away.
+
+    new: first seen in that day and published in it or shortly before, or with no publication date
+    older: first seen in that day, published earlier (we only now reached it)
+    gone: seen in the day before that one and not since
+    """
+    since = _utc(as_of) - timedelta(hours=hours)
+    start = backfill_end(rows)
+    seen_first = [r for r in rows if _utc(r["first_seen"]) > max(since, start)]
+    fresh = lambda r: not r["published"] or _utc(r["published"]) >= since - timedelta(days=2)
+    return {
+        "since": since,
+        "new": [r for r in seen_first if fresh(r)],
+        "older": [r for r in seen_first if not fresh(r)],
+        "gone": [r for r in rows if since - timedelta(hours=hours) <= _utc(r["last_seen"]) < since],
+    }
 
 
 def filter_period(rows, start=None, end=None):
@@ -111,7 +229,7 @@ def market(rows):
     total = len(groups)
     level = _count(groups, lambda r: [LEVEL_NAMES[x] for x in r["levels"]] or ["не вказано в назві"])
     role = _count(groups, lambda r: r["roles"] or ["не вказано в назві"])
-    companies = Counter(g[0]["company"] for g in groups.values())
+    companies = Counter(name for g in groups.values() if (name := employer(g[0])))
     # Djinni facts come from list cards: only groups with a Djinni listing have them
     dj = {k: [r for r in rows if r["source"] == "djinni"] for k in ("rows",)}["rows"]
 
@@ -189,6 +307,7 @@ def group_info(rows):
             "skills": skills,
             "levels": {LEVEL_NAMES[x] for r in g for x in r["levels"]},
             "company": g[0]["company"],
+            "employer": employer(g[0]),
             "sources": {r["source"] for r in g},
         }
     return out
@@ -223,6 +342,21 @@ def skills_by_level(rows, top=30):
     }
 
 
+# which languages a vacancy names next to a framework; the buckets do not overlap and add up to the framework's total
+LANGUAGE_BUCKETS = ("only_js_ts", "only_python", "both", "other_only", "none")
+
+
+def _bucket_counts(skill_sets):
+    n = Counter()
+    for s in skill_sets:
+        js, python = "JavaScript" in s or "TypeScript" in s, "Python" in s
+        if js or python:
+            n["both" if js and python else "only_js_ts" if js else "only_python"] += 1
+        else:
+            n["other_only" if any(lang in s for lang in LANGUAGES) else "none"] += 1
+    return [n[b] for b in LANGUAGE_BUCKETS]
+
+
 def stacks(rows):
     info = group_info(rows)
     auto = [g for g in info.values() if "Test automation" in g["skills"]]
@@ -239,6 +373,14 @@ def stacks(rows):
         for f in FRAMEWORKS
     ]
     matrix = [m for m in matrix if m["total"]]
+    split = [
+        {
+            "framework": m["framework"],
+            "total": m["total"],
+            **dict(zip(LANGUAGE_BUCKETS, _bucket_counts(g["skills"] for g in auto if m["framework"] in g["skills"]))),
+        }
+        for m in matrix
+    ]
     pairs = Counter()
     for g in info.values():
         names = sorted(n for n, (cat, _s) in g["skills"].items() if cat not in _PAIR_SKIP)
@@ -254,6 +396,7 @@ def stacks(rows):
         "total": len(info),
         "languages": LANGUAGES,
         "matrix": matrix,
+        "language_split": split,
         "support": table(ci, len(auto), 14),
         "pairs": [{"pair": f"{a} + {b}", "n": n, "pct": pct(n, len(info))} for (a, b), n in pairs.most_common(20)],
         "pairs_items": [
@@ -283,7 +426,8 @@ def ai(rows):
         {
             "source": s,
             "n": len(mine := [r for r in rows if r["source"] == s]),
-            "pct": pct(sum(1 for r in mine if listing_uses(r)), len(mine)),
+            "k": (k := sum(1 for r in mine if listing_uses(r))),
+            "pct": pct(k, len(mine)),
         }
         for s in SOURCES
         if any(r["source"] == s for r in rows)
@@ -294,7 +438,7 @@ def ai(rows):
             domains[r["domain"]].append(r)
     by_domain = sorted(
         (
-            {"domain": d, "n": len(v), "pct": pct(sum(1 for r in v if listing_uses(r)), len(v))}
+            {"domain": d, "n": len(v), "k": (k := sum(1 for r in v if listing_uses(r))), "pct": pct(k, len(v))}
             for d, v in domains.items()
             if len(v) >= 5
         ),
@@ -334,8 +478,8 @@ def companies(rows, limit=25):
     info = group_info(rows)
     per = defaultdict(list)
     for g in info.values():
-        if g["company"] != "?":
-            per[g["company"]].append(g)
+        if g["employer"]:
+            per[g["employer"]].append(g)
     out = []
     for name, gs in per.items():
         skills = Counter(n for g in gs for n in g["skills"])
@@ -348,6 +492,7 @@ def companies(rows, limit=25):
                 "listings": len(listing),
                 "sources": sorted({s for g in gs for s in g["sources"]}),
                 "domain": next((r["domain"] for r in listing if r["domain"]), None),
+                "type": next((r["company_type"] for r in listing if r["company_type"]), None),
                 "top": [n for n, _c in skills.most_common(6)],
                 "views": round(median(views)) if views else None,
                 "levels": sorted({lv for g in gs for lv in g["levels"]}),
@@ -383,6 +528,9 @@ def competition(rows):
             "views": round(median(r["views"] for r in rs)),
             "applications": round(median(r["applications"] for r in rs)),
             "per100": round(median(100 * r["applications"] / r["views"] for r in rs if r["views"]), 1),
+            "per_day": round(median(rates), 1)
+            if (rates := [r["per_day"] for r in rs if r["per_day"] is not None])
+            else None,
         }
 
     window = [r for r in dj if r["window"] == 30]
@@ -587,7 +735,7 @@ def insights(rows):
             top5,
             known_groups,
             "/companies",
-            "Назви компаній не зведені, а рекрутингові агенції рахуються як роботодавці.",
+            "Назви компаній не зведені; агенції та компанії під NDA тут не рахуються.",
         )
     per_source = {s: len({r["group"] for r in rows if r["source"] == s}) for s in SOURCES}
     cross = sum(1 for g in info.values() if len(g["sources"]) > 1)
@@ -755,6 +903,9 @@ def vacancies(rows) -> list[dict]:
                 "views": first("views"),
                 "applications": first("applications"),
                 "skills": sorted({n for r in g for n in r["skills"]}),
+                "url": first("url"),
+                "published": min((r["published"] for r in g if r["published"]), key=_utc, default=None),
+                "company_type": first("company_type"),
             }
         )
     return out

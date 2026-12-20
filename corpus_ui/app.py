@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 import psycopg
 from flask import Flask, Response, abort, render_template, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
 from collector import db
 from corpus_ui import export, guide, report, snapshot, stats
@@ -24,11 +25,23 @@ DOU_SALARY_REPORTS = (
 )
 
 
+# between two tags, and after <br>: where a text extractor that just drops tags would glue two values into one
+_GLUE = re.compile(r"(</[a-z][a-z0-9]*>)(?=<[a-z])|(<br>)")
+
+
+@app.after_request
+def separate_values(resp):
+    """Scripts and agents read the text of a page, so neighbouring cells and figures need a space between them."""
+    if resp.mimetype == "text/html" and not resp.is_streamed:
+        resp.set_data(_GLUE.sub(r"\1\2 ", resp.get_data(as_text=True)))
+    return resp
+
+
 @app.after_request
 def noindex(resp):
     """The site is open to everyone but stays out of search engines for now."""
     if request.endpoint != "static":
-        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+        resp.headers.setdefault("X-Robots-Tag", "noindex")
     return resp
 
 
@@ -154,7 +167,7 @@ def qs(**over):
     keep = [
         (k, v)
         for k, v in request.args.items(multi=True)
-        if over and k in ("q", "source", "cat", "level", "remote", "by", "v") and v
+        if over and k in ("q", "source", "cat", "level", "remote", "by", "v", "age") and v
     ]
     return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
 
@@ -163,6 +176,17 @@ def qs(**over):
 def uk(value):
     """Decimal comma for Ukrainian readers: 28.7% -> 28,7%."""
     return re.sub(r"(?<=\d)\.(?=\d)", ",", str(value))
+
+
+@app.template_filter("age")
+def age(published):
+    days = stats.age_days(published, datetime.now(UTC))
+    return "" if days is None else "сьогодні" if days == 0 else f"{days} дн. тому"
+
+
+app.jinja_env.filters["level"] = stats.LEVEL_NAMES.get
+app.jinja_env.filters["company_type"] = stats.COMPANY_TYPES.get
+app.jinja_env.globals["small_sample"] = stats.MIN_GROUPS  # a share of fewer is marked as a small sample
 
 
 @app.template_filter("thousands")
@@ -181,11 +205,72 @@ def _custom_period():
     return period_label({"start": start, "end": end})
 
 
+def last_collect():
+    """Finish time of the last successful run, or None; a page without data must still render."""
+    try:
+        runs = corpus()["runs"]
+    except psycopg.Error, HTTPException:
+        return None
+    return next((r[3] for r in runs if r[4] == "ok" and r[3]), None)
+
+
+# (section, ((address, name, what is on the page), ...)): the sidebar and /llms.txt are both built from this
+NAV = (
+    ("Огляд", (
+        ("/", "Головне", "ключові числа й висновки про ринок"),
+        ("/new", "Що нового", "нові та більше не бачені вакансії за добу"),
+    )),
+    ("Ринок", (
+        ("/skills", "Навички", "частка вакансій із кожною навичкою"),
+        ("/levels", "Рівні", "навички за рівнем"),
+        ("/stacks", "Стеки автоматизації", "фреймворк × мова, пари технологій"),
+        ("/ai", "AI", "де й як просять AI"),
+        ("/companies", "Компанії", "роботодавці за кількістю вакансій"),
+        ("/compare", "Порівняння", "рівень, компанія чи сегмент проти решти ринку"),
+        ("/competition", "Конкуренція", "перегляди й відгуки на Djinni"),
+        ("/salaries", "Зарплати", "зарплати, вказані в оголошеннях"),
+        ("/market", "Інші розрізи", "ролі, формат роботи, галузі, досвід, англійська"),
+    )),
+    ("Дані", (
+        ("/vacancies", "Вакансії", "список вакансій, перші 200 за фільтрами"),
+        ("/quality", "Якість даних", "заповненість полів і покриття джерел"),
+        ("/export", "Експорт", "усі файли з вибором періоду"),
+        ("/report", "Звіт PDF", "звіт за період"),
+        ("/guide", "Як користуватися", "словник, обмеження, поля файлів"),
+    )),
+)  # fmt: skip
+
+
+def _base_url() -> str:
+    scheme = "https" if request.headers.get("X-Forwarded-Proto") == "https" else request.scheme
+    return f"{scheme}://{request.host}"
+
+
+@app.route("/llms.txt")
+def llms_txt():
+    """The one address a script or an agent needs: what is here, how fresh it is and where every file lives."""
+    text = render_template("llms.txt", base=_base_url(), nav=NAV, tables=export.TABLE_ABOUT, datasets=export.datasets())
+    return Response(text, mimetype="text/plain")
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    return Response(
+        # the two expensive builds are for a person's click, not for a crawler following links
+        "User-agent: *\nDisallow: /report.pdf\nDisallow: /export/all.zip\n"
+        f"# дані для програмного читання: {_base_url()}/llms.txt\n",
+        mimetype="text/plain",
+    )
+
+
 @app.context_processor
 def common():
     return {
         "scope": request.args.get("scope", "qa"),
+        "last_collect": last_collect,
+        "utc": UTC,
         "path": request.path,
+        "nav": NAV,
         "qs": qs,
         "from_": request.args.get("from", ""),
         "to_": request.args.get("to", ""),
@@ -247,13 +332,13 @@ def overview():
             "name": m["framework"],
             "n": m["total"],
             "pct": stats.pct(m["total"], s["automation_groups"]),
+            "of": s["automation_groups"],
             "href": f"/skills/{m['framework']}{qs()}",
         }
         for m in s["matrix"]
     ]
     m = stats.market(rows)
     skills = stats.skill_table(rows)["rows"][:10]
-    last = c["runs"][0] if c["runs"] else None
     share = lambda name: stats.pct(sum(1 for g in info.values() if name in g["skills"]), len(info))
     finished = next((r[3] for r in c["runs"] if r[4] == "ok" and r[3]), None)
     age = (datetime.now(UTC) - finished).total_seconds() / 3600 if finished else 0
@@ -263,14 +348,13 @@ def overview():
         "ai_pct": stats.ai(rows)["uses_pct"],
         "groups": len(info),
         "listings": len(rows),
-        "companies": len({g["company"] for g in info.values() if g["company"] != "?"}),
+        "companies": len({g["employer"] for g in info.values() if g["employer"]}),
     }
     return render_template(
         "overview.html",
         k=kpis,
         stale=round(age) if age > STALE_HOURS else None,
         f=f,
-        last=last,
         findings=stats.insights(rows),
         fw=fw,
         m=m,
@@ -285,6 +369,48 @@ def overview():
             {"name": x["source"], "n": x["groups"], "pct": stats.pct(x["groups"], len(info))} for x in o["per_source"]
         ],
     )
+
+
+def _day_changes():
+    """-> (corpus, finish of the last successful run, stats.changes) for the chosen scope; 404 before the first run."""
+    c, as_of = corpus(), last_collect()
+    if not as_of:
+        abort(404)
+    return c, as_of, stats.changes(stats.in_scope(c["rows"], filters()["qa_only"]), as_of)
+
+
+@app.route("/new")
+def new():
+    c, as_of, d = _day_changes()
+    newest = lambda rs: sorted(rs, key=lambda r: r["published"] or r["first_seen"], reverse=True)
+    return render_template(
+        "new.html",
+        as_of=as_of,
+        since=d["since"],
+        groups=[
+            ("Нові вакансії", "new", newest(d["new"])),
+            ("Вперше побачені, але опубліковані раніше", "older", newest(d["older"])),
+            ("Не бачили вже добу", "gone", newest(d["gone"])),
+        ],
+        coverage=stats.quality([], c["coverage"])["coverage"],
+    )
+
+
+@app.route("/new.json")
+def new_json():
+    """The same as /new in one file for a script or an agent: every listing with its facts, no vacancy texts."""
+    c, as_of, d = _day_changes()
+    cols, rows = export.listings(None, c["rows"], None, None, None)
+    by_key = {(r[0], r[1]): dict(zip(cols, r)) for r in rows}
+    body = {
+        "data_as_of": as_of,
+        "since": d["since"],
+        "scope": "qa" if filters()["qa_only"] else "all",
+        "sources_last_run": stats.quality([], c["coverage"])["coverage"],
+        "note": "gone means not seen for a day; a saturated or failed query means a source was not read in full",
+        **{k: [by_key[(r["source"], r["id"])] for r in d[k]] for k in ("new", "older", "gone")},
+    }
+    return Response(json.dumps(body, ensure_ascii=False, default=lambda v: v.isoformat()), mimetype="application/json")
 
 
 @app.route("/skills")
@@ -335,20 +461,23 @@ def ai():
     return render_template(
         "ai.html",
         a=a,
-        ai_levels=[{"name": f"{x['level']} (n={x['n']})", "n": x["k"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
-        ai_sources=[
-            {"name": x["source"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_source"]
-        ],
-        ai_domains=[
-            {"name": x["domain"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_domain"]
-        ],
+        ai_levels=[{"name": x["level"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
+        ai_sources=[{"name": x["source"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["by_source"]],
+        ai_domains=[{"name": x["domain"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["by_domain"]],
     )
 
 
 @app.route("/companies")
 def companies():
     _c, _f, rows = scoped()
-    return render_template("companies.html", rows=stats.companies(rows, 60))
+    every = stats.companies(rows, 10**6)
+    return render_template(
+        "companies.html",
+        rows=every[:60],
+        total=len(every),
+        typed=sum(1 for c in every if c["type"]),
+        hidden=sum(1 for i in stats.group_info(rows).values() if i["company"] != "?" and not i["employer"]),
+    )
 
 
 @app.route("/compare")
@@ -434,9 +563,11 @@ def quality():
 
 @app.route("/vacancies")
 def vacancies():
-    _c, _f, rows = scoped()
+    c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
     level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
+    within = request.args.get("age", type=int)  # published in the last N days; a listing without a date never matches
+    now = datetime.now(UTC)
     found = [
         r
         for r in rows
@@ -444,10 +575,12 @@ def vacancies():
         and (not q or q in r["title"].lower() or q in r["company"].lower())
         and (not level or level in [stats.LEVEL_NAMES[x] for x in r["levels"]])
         and (not remote or r["remote"])
+        and (within is None or (r["published"] is not None and stats.age_days(r["published"], now) <= within))
     ]
     return render_template(
         "vacancies.html",
-        rows=sorted(found, key=lambda r: r["first_seen"], reverse=True)[:200],
+        rows=stats.by_date(found, stats.backfill_end(c["rows"]))[:200],
+        age=within,
         total=len(found),
         q=q,
         source=source,
@@ -466,7 +599,14 @@ def vacancy(source, ext):
     if row is None:
         abort(404)
     same = [r for r in c["rows"] if r["group"] == row["group"] and r is not row]
-    return render_template("vacancy.html", r=row, same=same)
+    values = stats.group_values(same).get(row["group"], {})
+    borrowed = [
+        (label, value, sources)
+        for field, label in stats.SHARED_FACTS.items()
+        for value, sources in values.get(field, {}).items()
+        if value != row[field]
+    ]
+    return render_template("vacancy.html", r=row, same=same, borrowed=borrowed)
 
 
 # ------------------------------------------------------------------------------------------------ downloads
@@ -476,7 +616,9 @@ def _qa_keys(c, f):
 
 def _file(body, mimetype, filename):
     """`body` is bytes or an iterator of byte chunks (streamed, so the size is not limited by the host's response cap)."""
-    return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    # text opens as text for whoever fetches the address; a person still downloads it, the links say `download`
+    how = "inline" if mimetype == "text/csv" else "attachment"
+    return Response(body, mimetype=mimetype, headers={"Content-Disposition": f'{how}; filename="{filename}"'})
 
 
 def _streamed(make, conn):

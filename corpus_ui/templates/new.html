@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Що нового{% endblock title %}
+{% block filters %}{% endblock filters %}
+{% block head %}<h1>Що нового за добу</h1>
+<p class="lede">Порівняння з тим, що було добу раніше; перший збір корпусу новим не вважається.</p>{% endblock head %}
+{% block actions %}<a class="btn small" href="/new.json{{ qs() }}">Те саме одним файлом (JSON)</a>{% endblock actions %}
+{% block body %}
+<p class="small mut">Останній запуск по джерелах: {% for src, st in coverage.items() %}{{ src }} ({% for k, n in st.items() %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}){{ '; ' if not loop.last }}{% else %}немає даних{% endfor %}. Де є saturated чи failed, джерело прочитане не повністю, тож «не бачили» ще не означає «закрита».</p>
+{% for title, key, rows in groups %}
+<h2>{{ title }} ({{ rows|length }})</h2>
+{% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table class="sortable cards"><thead><tr><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col">Сайт</th><th scope="col">Опубліковано</th></tr></thead>
+<tbody>{% for r in rows[:200] %}<tr><td class="main"><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a>
+<div class="small mut">{% set facts = [r.levels|map('level')|join(', '), r.place, 'віддалено' if r.remote and 'віддален' not in (r.place or '')] %}{{ facts|select|join(' · ') }}</div></td><td>{{ r.company }}</td><td>{{ r.source }}</td>
+<td class="nowrap" data-l="опубліковано" data-v="{{ r.published.isoformat() if r.published else '' }}">{% if r.published %}{{ r.published.strftime('%d.%m.%Y') }}{% if r.republished %} <span class="mut small">повторно</span>{% endif %}{% else %}<span class="mut small">дата невідома</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">Нічого.</p>{% endif %}
+{% endfor %}{% endblock body %}

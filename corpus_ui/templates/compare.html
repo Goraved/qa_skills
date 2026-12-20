@@ -19,7 +19,7 @@
 {% if d.small %}<p class="callout" role="note">Замало вакансій для висновків: менше ніж 8 з одного боку. Нижче — лише те, що є в текстах.</p>{% endif %}
 <div class="grid">
 {% for title, items, sign in [('Частіше, ніж деінде', d.more, '+'), ('Рідше, ніж деінде', d.less, '')] %}
-<section class="panel" aria-label="{{ title }}"><h3>{{ title }}</h3>
+<section class="panel" aria-label="{{ title }}"><h2>{{ title }}</h2>
  {% if items %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}: навички"><table class="sortable diff">
  <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Тут</th><th scope="col" class="n">Решта</th><th scope="col" class="n" title="Різниця у відсоткових пунктах">±&nbsp;п.п.</th></tr></thead>
  <tbody>{% for x in items %}<tr><td><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a></td>

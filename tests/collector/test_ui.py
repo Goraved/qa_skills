@@ -1,10 +1,11 @@
 import csv
 import io
+import itertools
 import os
 import sqlite3
 import time
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
@@ -44,6 +45,12 @@ def row(source, ext, group, **kw):
         "applications": None,
         "window": None,
         "salary_level": None,
+        "per_day": None,
+        "republished": False,
+        "company_type": None,
+        "english_text": None,
+        "experience_text": None,
+        "level_by_experience": None,
         "sections": {},
         "published": None,
         "text_source": None,
@@ -251,7 +258,7 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
     assert len(loaded["rows"]) == 4 and all(r["analysed"] for r in loaded["rows"])
     monkeypatch.setattr(ui, "_cache", {"at": time.time(), "value": loaded})
     client = ui.app.test_client()
-    for url in [
+    pages = [
         "/",
         "/?scope=all",
         "/skills",
@@ -269,12 +276,48 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
         "/quality",
         "/export",
         "/levels?scope=all",
-    ]:
+    ]
+    for url in pages:
         resp = client.get(url)
         assert resp.status_code == 200, url
     assert b"Acme" in client.get("/vacancies?scope=all").data
     assert client.get("/vacancy/dou/nope").status_code == 404
+    # every page says when data was last collected, also one that shows no data itself
+    finished = conn.execute(
+        "update collection_runs set status = 'ok', finished_at = '2026-12-20 10:07:00+00' returning finished_at"
+    ).fetchall()[0][0]
+    ui._cache["value"] = data.load(conn)
+    assert finished.isoformat().encode() in client.get("/guide").data
+    assert client.get("/new").status_code == 200
+    day = client.get("/new.json?scope=all").get_json()
+    assert day["data_as_of"] == finished.isoformat() and {"new", "older", "gone"} <= day.keys()
     assert client.get("/skills/Nothing?scope=all").status_code == 404
+
+    # for scripts and agents: the date is in the page itself, headings do not jump, dropping the tags glues nothing
+    for url in [*pages, "/new", "/compare", "/salaries", "/guide", "/report"]:
+        main = client.get(url).data.decode().split("<main", 1)[1]
+        heads = [int(n) for n in re.findall(r"<h([1-6])", main)]
+        assert all(b <= a + 1 for a, b in itertools.pairwise(heads)), (url, heads)
+        assert "Дані станом на" in main, url
+        assert not re.search(r"</(td|th|li|dt|dd|small|span|b)><[a-z]", main), url
+        assert not re.search(r"[^\W\d_]\d+ з \d", re.sub(r"<[^>]+>", "", main)), url  # "Senior36 з 52"
+    # and one address leads to everything
+    from collector import db  # the raw files read the database itself
+
+    path = conn.execute("show search_path").fetchone()[0].split(",")[0].strip()
+    monkeypatch.setattr(
+        ui, "connect", lambda: db.connect(os.environ["TEST_DATABASE_URL"], options=f"-c search_path={path}")
+    )
+    index = client.get("/llms.txt")
+    text = index.data.decode()
+    assert index.mimetype == "text/plain" and finished.astimezone(UTC).strftime("%d.%m.%Y %H:%M UTC") in text
+    listed = re.findall(r"http://localhost(/[^\s)]*)", text)
+    assert {"/new.json", "/export/listings.csv", "/table/vacancies.csv", "/companies"} <= set(listed)
+    for url in listed:
+        resp = client.get(url)
+        resp.get_data()
+        assert resp.status_code == 200, url
+    assert "/llms.txt" in client.get("/robots.txt").data.decode()
 
 
 # ------------------------------------------------------------------ CSV export
@@ -362,7 +405,7 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
         and len(get("query_runs", everything)) == 2
     )
     resp = client.get("/export/listings.csv?" + everything)
-    assert resp.headers["Content-Disposition"] == 'attachment; filename="qa_skills_listings_2000-01-01_2999-12-31.csv"'
+    assert resp.headers["Content-Disposition"] == 'inline; filename="qa_skills_listings_2000-01-01_2999-12-31.csv"'
     assert resp.mimetype == "text/csv"
     assert client.get("/export/listings.csv?from=nope").status_code == 400
     assert client.get("/export/passwords.csv").status_code == 404
@@ -372,7 +415,7 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
 
 # ------------------------------------------------------------------ period, insights, design tokens, new routes
 import re
-from datetime import UTC, timedelta
+from datetime import timedelta
 
 D = datetime(2026, 12, 19, 12, 0)
 
@@ -630,7 +673,7 @@ def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, t
         resp = client.get(url)
         resp.get_data()
         assert resp.status_code == 200 and "WWW-Authenticate" not in resp.headers, url
-        assert resp.headers["X-Robots-Tag"] == "noindex, nofollow"
+        assert resp.headers["X-Robots-Tag"] == "noindex"
     public = client.get(f"/export/raw_items.csv?{period}").data
     assert "payload" not in header(public) and b"word7" not in public
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/export/all.zip?{period}").data))
@@ -991,3 +1034,129 @@ def test_every_file_the_stylesheet_points_to_exists():
     static = Path("public/static")
     urls = re.findall(r"url\(([^)#]+)\)", (static / "ui.css").read_text(encoding="utf-8"))
     assert len(urls) == 6 and all((static / u).read_bytes()[:4] == b"wOF2" for u in urls), urls
+
+
+def test_age_counts_calendar_days_and_stays_unknown_without_a_publication_date():
+    assert stats.age_days(datetime(2026, 12, 16, 23, 0), NOW) == 3
+    assert stats.age_days(datetime(2026, 12, 19, 23, 0), NOW) == 0  # a date ahead of the clock is "today"
+    assert stats.age_days(None, NOW) is None
+
+
+def test_shares_show_their_denominator_and_mark_a_small_sample():
+    from corpus_ui import app as ui
+
+    bars = ui.app.jinja_env.get_template("_m.html").module.bars
+    own = str(bars("a", [{"name": "SaaS", "n": 5, "of": 8, "pct": 62.5}]))
+    assert "5 з 8 · мала вибірка" in own
+    big = str(bars("b", [{"name": "x", "n": 20, "of": 40, "pct": 50.0}]))
+    assert "20 з 40" in big and "мала вибірка" not in big
+    shared = str(bars("c", [{"name": "x", "n": 3, "pct": 25.0}], 12, "вакансій"))
+    assert "Частка з 12 вакансій · мала вибірка" in shared
+
+
+def test_language_buckets_do_not_overlap_and_add_up_to_the_framework():
+    base = ("Test automation", "Playwright")
+    asked = [("TypeScript",), ("JavaScript",), ("Python",), ("Python", "TypeScript"), ("Java",), ()]
+    rows = [row("dou", str(i), str(i), skills=sk(*base, *langs)) for i, langs in enumerate(asked)]
+    (x,) = stats.stacks(rows)["language_split"]
+    assert [x[k] for k in stats.LANGUAGE_BUCKETS] == [2, 1, 1, 1, 1] and x["total"] == 6
+
+
+def test_applications_per_day_uses_the_window_for_older_vacancies():
+    published = datetime(2026, 12, 15)
+    assert stats.applications_per_day(60, 30, published, NOW) == 2.0  # a 30-day count: the date is a re-publication
+    assert stats.republished(30, published, NOW)
+    assert stats.applications_per_day(60, None, published, NOW) == 15.0  # all of them since it appeared, 4 days
+    assert not stats.republished(None, published, NOW)
+    assert stats.applications_per_day(60, None, None, NOW) is None
+
+
+def test_group_values_keep_both_when_sources_disagree():
+    rows = [row("djinni", "1", "g", english="B2"), row("dou", "2", "g", english="B1"), row("robota", "3", "g")]
+    assert stats.group_values(rows)["g"]["english"] == {"B2": ["djinni"], "B1": ["dou"]}
+
+
+def test_changes_tell_new_from_backfill_from_gone():
+    as_of = datetime(2026, 12, 25, 12, 0)
+    at = lambda day, hour=12: datetime(2026, 12, day, hour)
+    rows = [
+        row("dou", "backfill", "1", first_seen=at(19), last_seen=at(25)),
+        row("dou", "fresh", "2", first_seen=at(25, 6), published=at(24), last_seen=at(25)),
+        row("dou", "no-date", "3", first_seen=at(25, 6), last_seen=at(25)),
+        row("dou", "old", "4", first_seen=at(25, 6), published=at(1), last_seen=at(25)),
+        row("dou", "gone", "5", first_seen=at(19), last_seen=at(23, 20)),
+        row("dou", "long-gone", "6", first_seen=at(19), last_seen=at(21)),
+    ]
+    d = stats.changes(rows, as_of)
+    got = {k: [r["id"] for r in d[k]] for k in ("new", "older", "gone")}
+    assert got == {"new": ["fresh", "no-date"], "older": ["old"], "gone": ["gone"]}
+    assert stats.changes(rows[:1], at(19, 13))["new"] == []  # the first collection itself
+
+
+def test_company_type_and_who_counts_as_an_employer():
+    from collector.dedup import company_key
+
+    product = {company_key("Ajax Systems")}
+    for name, flag, expected in [
+        ("Ajax Systems", False, "product"),
+        ("GlobalLogic Ukraine", False, "service"),
+        ("NDA Recruitment", False, "agency"),
+        ("talanovyti (recruitment agency)", False, "agency"),
+        ("jobseeker", True, "agency"),
+        ("Hiring Miltech (NDA)", False, "hidden"),
+        ("Анонимный работодатель", False, "hidden"),
+        ("Рекрутинговий центр СИЛ БЕЗПІЛОТНИХ СИСТЕМ", False, None),
+        ("Fonda", False, None),
+        ("?", True, None),
+    ]:
+        assert stats.company_type(name, flag, product) == expected, name
+    rows = [
+        row("dou", "1", "1", company="NDA Recruitment", company_type="agency"),
+        row("dou", "2", "2", company="Ajax Systems", company_type="product"),
+    ]
+    assert [(c["company"], c["type"]) for c in stats.companies(rows)] == [("Ajax Systems", "product")]
+
+
+@pytest.mark.parametrize(
+    "text,english,years",
+    [
+        ("5+ years of experience. English: Upper-Intermediate or higher.", "B2", 5),
+        ("Intermediate English (B1+) or higher", "B1", None),
+        ("Upper-Intermediate (B2) to Advanced (C1) English. 2-3 years in QA", "B2", 2),
+        ("Досвід тестування від 1,5 року. Англійська — середній рівень", "B1", 1.5),
+        ("Впевнений advanced user ПК; знання англійської мови", None, None),
+        ("English-speaking team. We have 8 years on the market, testing hardware.", None, None),
+        ("A B2B product, 12 years of testing", None, None),
+    ],
+)
+def test_english_and_experience_read_from_text(text, english, years):
+    assert data.english_from_text(text) == english
+    assert data.experience_from_text(text) == years
+
+
+def test_level_from_experience():
+    assert [stats.level_from_experience(y) for y in (0.5, 2, 5, None)] == ["Junior", "Middle", "Senior", None]
+
+
+def test_list_order_puts_listings_of_unknown_age_last():
+    at = lambda day: datetime(2026, 12, day, 12)
+    rows = [
+        row("dou", "backfill-undated", "1", first_seen=at(19)),
+        row("dou", "published-18", "2", first_seen=at(19), published=at(18)),
+        row("robota", "seen-21", "3", first_seen=at(21)),
+        row("dou", "published-20", "4", first_seen=at(21), published=at(20)),
+    ]
+    assert [r["id"] for r in stats.by_date(rows, stats.backfill_end(rows))] == [
+        "seen-21",
+        "published-20",
+        "published-18",
+        "backfill-undated",
+    ]
+
+
+def test_a_bar_without_a_link_keeps_its_name_apart_from_the_count():
+    from corpus_ui import app as ui
+
+    bars = ui.app.jinja_env.get_template("_m.html").module.bars
+    text = re.sub(r"<[^>]+>", "", str(bars("a", [{"name": "Senior", "n": 36, "of": 52, "pct": 69.2}])))
+    assert "Senior36" not in text and "36 з 52" in text

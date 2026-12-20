@@ -1,17 +1,22 @@
 {% extends "base.html" %}{% block title %}{{ r.title[:40] }}{% endblock title %}
 {% block filters %}{% endblock filters %}
 {% block head %}<p class="small" data-page-only><a href="/vacancies{{ qs() }}">← Усі вакансії</a></p><h1>{{ r.title }}</h1>
-<p class="lede">{{ r.source }} · {{ r.company }} · <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">оригінал на сайті джерела</a></p>{% endblock head %}
+<p class="lede">{{ r.source }} · {{ r.company }}{% if r.company_type %} ({{ r.company_type|company_type }}){% endif %} · <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">оригінал на сайті джерела</a></p>{% endblock head %}
 {% block body %}
 <dl class="kpis">
+ {% if r.published %}<div class="kpi"><dt>Опубліковано</dt><dd><span class="num fs-lg">{{ r.published.strftime('%d.%m.%Y') }}</span><small>{{ r.published|age }}{% if r.republished %} · повторно, вакансія давніша{% endif %}</small></dd></div>
+ {% elif r.source == 'robota' and r.source_date_raw %}<div class="kpi"><dt>Оновлено на robota.ua</dt><dd><span class="num fs-lg">{{ r.source_date_raw[8:10] }}.{{ r.source_date_raw[5:7] }}.{{ r.source_date_raw[:4] }}</span><small>дати публікації джерело не дає</small></dd></div>{% endif %}
  <div class="kpi"><dt>Вперше побачено</dt><dd><span class="num fs-lg">{{ r.first_seen.strftime('%d.%m.%Y') }}</span><small>{{ r.first_seen.strftime('%H:%M') }} UTC</small></dd></div>
  <div class="kpi"><dt>Востаннє</dt><dd><span class="num fs-lg">{{ r.last_seen.strftime('%d.%m.%Y') }}</span><small>{{ r.last_seen.strftime('%H:%M') }} UTC</small></dd></div>
  {% if r.place or r.remote %}<div class="kpi"><dt>Де</dt><dd><span class="num fs-lg">{{ r.place or 'віддалено' }}</span>{% if r.remote and r.place and 'віддален' not in r.place %}<small>можна віддалено</small>{% endif %}</dd></div>{% endif %}
  {% if r.work_format %}<div class="kpi"><dt>Формат</dt><dd><span class="num fs-lg">{{ r.work_format }}</span></dd></div>{% endif %}
  {% if r.salary %}<div class="kpi"><dt>Зарплата</dt><dd><span class="num fs-lg">${{ r.salary[0] }}–{{ r.salary[1] }}</span></dd></div>{% endif %}
- {% if r.views is not none %}<div class="kpi"><dt>Перегляди / відгуки</dt><dd><span class="num fs-lg">{{ r.views }} / {{ r.applications }}</span><small>{% if r.window %}відгуки за {{ r.window }} днів{% else %}відгуки за весь час{% endif %}</small></dd></div>{% endif %}
+ {% if r.views is not none %}<div class="kpi"><dt>Перегляди / відгуки</dt><dd><span class="num fs-lg">{{ r.views }} / {{ r.applications }}</span><small>{% if r.window %}відгуки за {{ r.window }} днів{% else %}відгуки за весь час{% endif %}{% if r.per_day is not none %} · {{ r.per_day|uk }} за день{% endif %}</small></dd></div>{% endif %}
 </dl>
-<p class="small mut">{% if r.domain %}Галузь: {{ r.domain }}. {% endif %}{% if r.experience %}Досвід: {{ r.experience }}. {% endif %}{% if r.english %}Англійська: {{ r.english }}.{% endif %}</p>
+<p class="small mut">{% if r.domain %}Галузь: {{ r.domain }}. {% endif %}{% if r.experience %}Досвід: {{ r.experience }}. {% endif %}{% if r.english %}Англійська: {{ r.english }}.{% endif %}
+ {% if r.experience_text is not none %}Досвід із тексту: {{ ('%g'|format(r.experience_text)).replace('.', ',') }} р.{% endif %} {% if r.english_text %}Англійська з тексту: {{ r.english_text }}.{% endif %}
+ {% if r.level_by_experience %}Рівень у назві не вказано; за досвідом це орієнтовно {{ r.level_by_experience }}.{% endif %}</p>
+{% if borrowed %}<p class="small">З дублів в інших джерелах: {% for label, value, sources in borrowed %}{{ label }}: <b>{{ value }}</b> ({{ sources|join(', ') }}){{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}
 {% if not r.analysed %}<p class="callout" role="note">Навички для цієї версії тексту ще не проаналізовано.</p>{% endif %}
 <h2>Навички ({{ r.skills|length }})</h2>
 {% if r.skills %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Навички"><table><thead><tr><th scope="col">Навичка</th><th scope="col" class="opt">Категорія</th><th scope="col" class="opt">Розділ</th><th scope="col">Контекст</th></tr></thead>

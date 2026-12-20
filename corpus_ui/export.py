@@ -98,6 +98,8 @@ def listings(conn, rows, start, end, sources):
     cols = COLUMN_NAMES["listings"]
     names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
     out = []
+    now = datetime.now(UTC)
+    shared = stats.group_values(rows)
     for r in stats.filter_period(rows, start, end):
         if sources and r["source"] not in sources:
             continue
@@ -133,6 +135,14 @@ def listings(conn, rows, start, end, sources):
                 r["qa_like"],
                 r["text_source"],
                 r["analysed"],
+                stats.age_days(r["published"], now),
+                r["republished"],
+                r["per_day"],
+                *(sorted(shared.get(r["group"], {}).get(field, {})) for field in stats.SHARED_FACTS),
+                r["company_type"],
+                r["english_text"],
+                r["experience_text"],
+                r["level_by_experience"],
             )
         )
     return cols, out
@@ -253,6 +263,17 @@ COLUMN_NAMES = {
         "qa_like",
         "text_source",
         "analysed",
+        "age_days",
+        "republished",
+        "applications_per_day",
+        "group_work_format",
+        "group_experience",
+        "group_english",
+        "group_domain",
+        "company_type",
+        "english_from_text",
+        "experience_years_from_text",
+        "level_from_experience",
     ],
     "skills": [
         "source",
@@ -380,6 +401,12 @@ def _stack_matrix(rows):
     )
 
 
+def _stack_languages(rows):
+    split = stats.stacks(rows)["language_split"]
+    cols = ["framework", "groups_with_automation", *stats.LANGUAGE_BUCKETS]
+    return cols, [tuple(x[k] for k in ("framework", "total", *stats.LANGUAGE_BUCKETS)) for x in split]
+
+
 def _skill_pairs(rows):
     return ["pair", "groups", "pct_of_groups"], [(p["pair"], p["n"], p["pct"]) for p in stats.stacks(rows)["pairs"]]
 
@@ -391,9 +418,19 @@ def _ai_levels(rows):
 
 def _companies_table(rows):
     return (
-        ["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views"],
+        ["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views", "company_type"],
         [
-            (c["company"], c["groups"], c["listings"], c["sources"], c["domain"], c["levels"], c["top"], c["views"])
+            (
+                c["company"],
+                c["groups"],
+                c["listings"],
+                c["sources"],
+                c["domain"],
+                c["levels"],
+                c["top"],
+                c["views"],
+                c["type"],
+            )
             for c in stats.companies(rows, 10**6)
         ],
     )
@@ -479,6 +516,9 @@ def _vacancies_table(rows):
         "applications",
         "skill_count",
         "skills",
+        "url",
+        "published_at",
+        "company_type",
     ]
     return cols, [
         (
@@ -497,6 +537,9 @@ def _vacancies_table(rows):
             v["applications"],
             len(v["skills"]),
             v["skills"],
+            v["url"],
+            v["published"],
+            v["company_type"],
         )
         for v in stats.vacancies(rows)
     ]
@@ -519,9 +562,10 @@ TABLE_ABOUT = {
     "skills": "Навички та частка вакансій, із розбивкою за сайтами.",
     "levels": "Навичка × рівень.",
     "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
+    "stack_languages": "Фреймворк: лише JS/TS, лише Python, обидві, інша мова, жодної. Без перетинів.",
     "skill_pairs": "Найчастіші пари навичок.",
     "ai_levels": "Згадки AI за рівнями.",
-    "companies": "Компанії, кількість вакансій і головні навички.",
+    "companies": "Роботодавці (без агенцій і NDA): тип, кількість вакансій і головні навички.",
     "competition": "Перегляди й відгуки Djinni за зрізами.",
     "market": "Рівні, ролі, компанії та поля Djinni.",
     "quality": "Повнота даних за джерелами.",
@@ -535,6 +579,7 @@ TABLES = {
     "skills": _skills_table,
     "levels": _levels_table,
     "stack_matrix": _stack_matrix,
+    "stack_languages": _stack_languages,
     "skill_pairs": _skill_pairs,
     "ai_levels": _ai_levels,
     "companies": _companies_table,
