@@ -997,3 +997,9 @@ def test_every_file_the_stylesheet_points_to_exists():
     static = Path("public/static")
     urls = re.findall(r"url\(([^)#]+)\)", (static / "ui.css").read_text(encoding="utf-8"))
     assert len(urls) == 6 and all((static / u).read_bytes()[:4] == b"wOF2" for u in urls), urls
+
+
+def test_age_counts_calendar_days_and_stays_unknown_without_a_publication_date():
+    assert stats.age_days(datetime(2026, 12, 16, 23, 0), NOW) == 3
+    assert stats.age_days(datetime(2026, 12, 19, 23, 0), NOW) == 0  # a date ahead of the clock is "today"
+    assert stats.age_days(None, NOW) is None

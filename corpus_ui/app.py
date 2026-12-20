@@ -155,7 +155,7 @@ def qs(**over):
     keep = [
         (k, v)
         for k, v in request.args.items(multi=True)
-        if over and k in ("q", "source", "cat", "level", "remote", "by", "v") and v
+        if over and k in ("q", "source", "cat", "level", "remote", "by", "v", "age") and v
     ]
     return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
 
@@ -164,6 +164,12 @@ def qs(**over):
 def uk(value):
     """Decimal comma for Ukrainian readers: 28.7% -> 28,7%."""
     return re.sub(r"(?<=\d)\.(?=\d)", ",", str(value))
+
+
+@app.template_filter("age")
+def age(published):
+    days = stats.age_days(published, datetime.now(UTC))
+    return "" if days is None else "сьогодні" if days == 0 else f"{days} дн. тому"
 
 
 @app.template_filter("thousands")
@@ -447,6 +453,8 @@ def vacancies():
     _c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
     level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
+    within = request.args.get("age", type=int)  # published in the last N days; a listing without a date never matches
+    now = datetime.now(UTC)
     found = [
         r
         for r in rows
@@ -454,10 +462,13 @@ def vacancies():
         and (not q or q in r["title"].lower() or q in r["company"].lower())
         and (not level or level in [stats.LEVEL_NAMES[x] for x in r["levels"]])
         and (not remote or r["remote"])
+        and (within is None or (r["published"] is not None and stats.age_days(r["published"], now) <= within))
     ]
     return render_template(
         "vacancies.html",
-        rows=sorted(found, key=lambda r: r["first_seen"], reverse=True)[:200],
+        # newest publication first; without a date from the source, the day we first saw it
+        rows=sorted(found, key=lambda r: r["published"] or r["first_seen"], reverse=True)[:200],
+        age=within,
         total=len(found),
         q=q,
         source=source,

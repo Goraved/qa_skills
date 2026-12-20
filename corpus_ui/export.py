@@ -98,6 +98,7 @@ def listings(conn, rows, start, end, sources):
     cols = COLUMN_NAMES["listings"]
     names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
     out = []
+    now = datetime.now(UTC)
     for r in stats.filter_period(rows, start, end):
         if sources and r["source"] not in sources:
             continue
@@ -133,6 +134,7 @@ def listings(conn, rows, start, end, sources):
                 r["qa_like"],
                 r["text_source"],
                 r["analysed"],
+                stats.age_days(r["published"], now),
             )
         )
     return cols, out
@@ -253,6 +255,7 @@ COLUMN_NAMES = {
         "qa_like",
         "text_source",
         "analysed",
+        "age_days",
     ],
     "skills": [
         "source",

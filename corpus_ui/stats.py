@@ -15,6 +15,11 @@ def _utc(dt):
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+def age_days(published, now):
+    """Whole days since the source says it was published; None when it gives no publication date (robota.ua)."""
+    return max(0, (_utc(now).date() - _utc(published).date()).days) if published else None
+
+
 def filter_period(rows, start=None, end=None):
     """Listings ACTIVE in [start, end): first seen before `end` and last seen at or after `start`. The one rule
     shared by every page, the CSV export and the PDF report. Views and applications stay the latest values."""
