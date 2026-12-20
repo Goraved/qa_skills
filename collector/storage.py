@@ -1,7 +1,7 @@
 """How much of the database's space is used, how fast it grows and when it runs out.
 
 `python -m collector.storage` prints the report. The collector stores one measurement per day.
-The limit is the plan's, read from DB_SIZE_LIMIT_MB (default 512: check the number in the Neon console).
+The limit is the plan's, read from DB_SIZE_LIMIT_MB (default 1024, the Neon free plan's 1 GB per project).
 The host's history retention is billed on top and is not visible from SQL.
 """
 
@@ -19,7 +19,7 @@ GROWTH_WINDOW_DAYS = 30
 
 
 def limit_bytes() -> int:
-    return int(float(os.environ.get("DB_SIZE_LIMIT_MB", "512")) * 1024 * 1024)
+    return int(float(os.environ.get("DB_SIZE_LIMIT_MB", "1024")) * 1024 * 1024)
 
 
 def measure(conn) -> tuple[int, dict]:

@@ -44,7 +44,7 @@ uv run python -m collector.retention --apply --backup DIR # remove it, only if D
 Retention removes only what can be recomputed or repeats itself: skill rows of dictionary versions older than the last two
 (totals are kept), match runs older than the last three, and all but the last metric observation of a day after 30 days.
 Raw texts and listings stay. A backup holds full vacancy texts: keep it private. The limit is read from `DB_SIZE_LIMIT_MB`
-(default 512; check your plan's number). The collect run and `health` fail when the database is at 85% of it.
+(default 1024, the Neon free plan's 1 GB per project). The collect run and `health` fail when the database is at 85% of it.
 
 After collection `python -m corpus_ui.snapshot` stores the prepared corpus, so the site does not rebuild it on a cold start.
 
