@@ -14,6 +14,11 @@ and exports. Skills are found by a hand-maintained dictionary with a quoted piec
 | `app.py` | Entrypoint for Vercel (`from corpus_ui.app import app`). |
 | `.github/workflows/` | `tests` (every PR), `collect` (3 times a day), `health` (twice a day). |
 
+Schedules run on GitHub Actions, from the default branch only: `collect` at 04:17, 11:17 and 18:17 UTC, `health` at 07:43
+and 21:43 UTC. GitHub may start them hours late. In a public repository it also disables schedules after 60 days without
+repository activity, which silences `health` too: commit at least that often, or re-enable both in the Actions tab.
+Vercel cron is not used (the Hobby plan allows one run a day, and the site is read-only).
+
 ## Run locally
 
 ```bash
