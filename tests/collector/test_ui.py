@@ -35,6 +35,8 @@ def row(source, ext, group, **kw):
         "qa_like": True,
         "salary": None,
         "work_format": None,
+        "place": None,
+        "remote": False,
         "domain": None,
         "experience": None,
         "english": None,
@@ -912,3 +914,47 @@ def test_every_analysis_page_says_how_to_read_it(conn, tmp_path, monkeypatch):
         assert page.count("Як це читати") == 1 and items[0][0] in page, name
     page = client.get("/compare?scope=all").get_data(as_text=True)
     assert page.count("Як це читати") == 1  # its own block, not two
+
+
+def _skilled(*names):
+    return {n: ("language", "requirements", "e") for n in names}
+
+
+def test_a_skill_set_is_matched_without_favouring_one_skill_listings():
+    rows = [
+        row("dou", "1", "g1", title="one skill", skills=_skilled("Python")),
+        row("dou", "2", "g2", title="nine of ten", skills=_skilled("Python", *[f"s{i}" for i in range(9)])),
+        row("dou", "3", "g3", title="nothing", skills=_skilled("Java")),
+    ]
+    out = stats.match(rows, ["Python", *[f"s{i}" for i in range(8)]])
+    assert [r["title"] for r in out] == ["nine of ten", "one skill", "nothing"]
+    assert (out[0]["known"], out[0]["need"], out[0]["missing"]) == (9, 10, ["s8"])
+
+
+def test_remote_is_only_what_the_source_or_title_says():
+    assert (
+        data.is_remote("Тільки віддалено") and data.is_remote(None, "Київ, віддалено") and data.is_remote("QA (Remote)")
+    )
+    assert not data.is_remote("Тільки офіс", "Київ", "QA Engineer") and not data.is_remote(None, None)
+
+
+def test_vacancies_filter_by_level_and_remote_and_show_what_is_missing(conn, tmp_path, monkeypatch):
+    mine = [
+        row("dou", "901", "a", title="Junior remote QA", levels=[1], remote=True, skills=_skilled("Python", "SQL")),
+        row("dou", "902", "b", title="Junior office QA", levels=[1], place="Київ", skills=_skilled("Java")),
+        row("dou", "903", "c", title="Senior remote QA", levels=[3], remote=True, skills=_skilled("Go")),
+    ]
+    client = _client(conn, tmp_path, monkeypatch, extra_rows=mine)
+    page = client.get("/vacancies?level=Junior&remote=1&have=Python").get_data(as_text=True)
+    assert "Junior remote QA" in page and "Junior office QA" not in page and "Senior remote QA" not in page
+    assert "1 з 2" in page and "бракує: SQL" in page and "Чого найчастіше бракує" in page
+    # a chip removes its own skill and keeps the other filters
+    link = re.search(r'id="have-\d+" href="([^"]+)" data-stay aria-current="true"', page)[1].replace("&amp;", "&")
+    assert "level=Junior" in link and "remote=1" in link and "have=" not in link
+    assert "have=Python" in page.replace("&amp;", "&")  # period presets keep the set
+    assert "/vacancies?scope=all&level=Junior" in client.get("/?scope=all").get_data(as_text=True).replace("&amp;", "&")
+
+
+def test_platform_dummy_postings_are_recognised():
+    assert data.DUMMY_TITLE.search("Junior for test3") and data.DUMMY_TITLE.search("Senior for test2")
+    assert not data.DUMMY_TITLE.search("Engineer for testing") and not data.DUMMY_TITLE.search("QA for test automation")

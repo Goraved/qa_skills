@@ -1,13 +1,24 @@
 {% extends "base.html" %}
 {% block title %}Вакансії{% endblock title %}
-{% set page_fields = ('q', 'source') %}
+{% set page_fields = ('q', 'source', 'level', 'remote') %}
 {% block head %}<h1>Вакансії</h1>
-<p class="lede">{{ total }} знайдено{% if total > rows|length %}, показано перші {{ rows|length }}{% endif %}. Натисніть назву, щоб побачити навички.</p>{% endblock head %}
+<p class="lede">{{ total|thousands }} оголошень, {{ groups|thousands }} вакансій без дублів{% if total > rows|length %}; показано перші {{ rows|length }}{% endif %}.{% if have %} Спершу ті, де більше збігів із вибраними навичками.{% endif %}</p>{% endblock head %}
 {% block actions %}<a class="btn small" href="/export/listings.csv{{ qs() }}" download>Усі оголошення CSV</a>{% endblock actions %}
 {% block pagefilters %}<label class="field" for="vq">Знайти <input id="vq" type="search" name="q" value="{{ q }}" placeholder="назва або компанія"></label>
- <label class="field" for="vs">Сайт <select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></label>{% endblock pagefilters %}
+ <label class="field" for="vl">Рівень <select id="vl" name="level"><option value="">будь-який</option>{% for x in levels %}<option {{ 'selected' if x == level }}>{{ x }}</option>{% endfor %}</select></label>
+ <label class="field" for="vs">Сайт <select id="vs" name="source"><option value="">усі</option>{% for s in ['dou', 'djinni', 'robota'] %}<option {{ 'selected' if s == source }}>{{ s }}</option>{% endfor %}</select></label>
+ <div class="checks"><label><input type="checkbox" id="vr" name="remote" value="1" {{ 'checked' if remote }}>віддалено</label></div>{% endblock pagefilters %}
 {% block body %}
+<details class="how picker" {{ 'open' if have or request.args.get('picker') }}><summary>Мій набір навичок{% if have %}: {{ have|length }}{% endif %}</summary>
+ <p class="small mut">Позначте навички, які є: вакансії впорядкуються за збігом і покажуть, чого бракує. Набір лежить лише в адресі сторінки, його ніде не зберігають.</p>
+ <div class="chips" role="group" aria-label="Навички">{% for n in offered %}<a id="have-{{ loop.index }}" href="{{ toggle(n) }}" data-stay{% if n in have %} aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}</div>
+</details>
+{% if asked %}<section class="panel asked" aria-labelledby="h-asked"><h3 id="h-asked">{{ 'Чого найчастіше бракує' if have else 'Що тут просять найчастіше' }}</h3>
+ <p class="cap">Частка вакансій цієї вибірки.</p>
+ <ul class="shares">{% for x in asked %}<li><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a> <b>{{ x.pct|uk }}%</b></li>{% endfor %}</ul></section>{% endif %}
 {% if not rows %}<p class="empty">Нічого не знайдено. Змініть запит чи фільтри.</p>{% else %}
-<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable cards"><thead><tr><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col">Сайт</th><th scope="col" class="n">Навичок</th><th scope="col">Вперше побачено</th></tr></thead>
-<tbody>{% for r in rows %}<tr><td class="main"><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a></td><td>{{ r.company }}</td><td>{{ r.source }}</td><td class="n" data-l="навичок">{{ r.skills|length }}</td><td class="nowrap" data-v="{{ r.first_seen.isoformat() }}"><time datetime="{{ r.first_seen.isoformat() }}" data-rel>{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</time></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вакансії"><table class="sortable cards"><thead><tr><th scope="col">Назва</th><th scope="col">Компанія</th><th scope="col">Сайт</th><th scope="col" class="n">{{ 'Збіг' if have else 'Навичок' }}</th><th scope="col">Вперше побачено</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td class="main"><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:90] }}</a>
+<div class="small mut">{% set facts = [r.place, 'віддалено' if r.remote and 'віддален' not in (r.place or ''), '$' ~ r.salary[0] ~ '–' ~ r.salary[1] if r.salary] %}{{ facts|select|join(' · ') }}{% if have and r.missing %}<br>бракує: {{ r.missing[:4]|join(', ') }}{% if r.missing|length > 4 %} і ще {{ r.missing|length - 4 }}{% endif %}{% endif %}</div></td><td>{{ r.company }}</td><td>{{ r.source }}</td>
+{% if have %}<td class="n nowrap" data-l="збіг" data-v="{{ (r.known / (r.need + 4))|round(3) }}">{{ r.known }} з {{ r.need }}</td>{% else %}<td class="n" data-l="навичок">{{ r.skills|length }}</td>{% endif %}<td class="nowrap" data-v="{{ r.first_seen.isoformat() }}"><time datetime="{{ r.first_seen.isoformat() }}" data-rel>{{ r.first_seen.strftime('%d.%m.%Y %H:%M') }}</time></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock body %}

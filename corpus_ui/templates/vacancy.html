@@ -6,6 +6,7 @@
 <dl class="kpis">
  <div class="kpi"><dt>Вперше побачено</dt><dd><span class="num fs-lg">{{ r.first_seen.strftime('%d.%m.%Y') }}</span><small>{{ r.first_seen.strftime('%H:%M') }} UTC</small></dd></div>
  <div class="kpi"><dt>Востаннє</dt><dd><span class="num fs-lg">{{ r.last_seen.strftime('%d.%m.%Y') }}</span><small>{{ r.last_seen.strftime('%H:%M') }} UTC</small></dd></div>
+ {% if r.place or r.remote %}<div class="kpi"><dt>Де</dt><dd><span class="num fs-lg">{{ r.place or 'віддалено' }}</span>{% if r.remote and r.place and 'віддален' not in r.place %}<small>можна віддалено</small>{% endif %}</dd></div>{% endif %}
  {% if r.work_format %}<div class="kpi"><dt>Формат</dt><dd><span class="num fs-lg">{{ r.work_format }}</span></dd></div>{% endif %}
  {% if r.salary %}<div class="kpi"><dt>Зарплата</dt><dd><span class="num fs-lg">${{ r.salary[0] }}–{{ r.salary[1] }}</span></dd></div>{% endif %}
  {% if r.views is not none %}<div class="kpi"><dt>Перегляди / відгуки</dt><dd><span class="num fs-lg">{{ r.views }} / {{ r.applications }}</span><small>{% if r.window %}відгуки за {{ r.window }} днів{% else %}відгуки за весь час{% endif %}</small></dd></div>{% endif %}

@@ -9,6 +9,8 @@ QA_TITLE = re.compile(r"\bqa\b|\baqa\b|\bqc\b|sdet|quality|test|тест|яко�
 STRONG_QA_TITLE = re.compile(
     r"\bq[ac]\b|\baqa\b|sdet|quality assurance|software test|tester|test engineer|test automation", re.IGNORECASE
 )
+# robota.ua carries the platform's own dummy postings ("Junior for test3"); they stay stored but are not vacancies
+DUMMY_TITLE = re.compile(r"\bfor test\d+\b", re.IGNORECASE)
 _USD = re.compile(r"\$\s?(\d[\d\s,]*)(?:\s*[–-]\s*\$?\s*(\d[\d\s,]*))?")
 
 
@@ -20,6 +22,28 @@ def usd_range(text: str | None):
     lo = int(re.sub(r"\D", "", m.group(1)))
     hi = int(re.sub(r"\D", "", m.group(2))) if m.group(2) else lo
     return (lo, hi) if 100 <= lo <= hi <= 30000 else None
+
+
+# robota.ua names cities in Russian
+_CITIES = {
+    "Киев": "Київ",
+    "Харьков": "Харків",
+    "Львов": "Львів",
+    "Днепр": "Дніпро",
+    "Одесса": "Одеса",
+    "Николаев": "Миколаїв",
+    "Запорожье": "Запоріжжя",
+    "Винница": "Вінниця",
+    "Ровно": "Рівне",
+    "Черкассы": "Черкаси",
+    "Другие страны": "інші країни",
+}
+_REMOTE = re.compile(r"віддален|\bremote\b", re.IGNORECASE)
+
+
+def is_remote(*texts) -> bool:
+    """Whether the source or the title says the work can be remote. False means "not said", not "in the office"."""
+    return any(_REMOTE.search(t or "") for t in texts)
 
 
 def load(conn) -> dict:
@@ -58,6 +82,12 @@ def load(conn) -> dict:
             "order by source, external_id, observed_at desc"
         )
     }
+    robota_city = dict(
+        conn.execute(
+            "select distinct on (external_id) external_id, payload->>'cityName' from listing_details "
+            "where source = 'robota' order by external_id, fetched_at desc"
+        ).fetchall()
+    )
     published, source_date = {}, {}
     rows = []
     for s, e, title, url, first, last, pub, raw_date in conn.execute(
@@ -69,6 +99,8 @@ def load(conn) -> dict:
         views, apps, window, level, payload = obs.get((s, e), (None,) * 5)
         payload = payload or {}
         sk = skills.get((s, e), {})
+        city = robota_city.get(e) if s == "robota" else None
+        place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
         rows.append(
             {
                 "source": s,
@@ -88,8 +120,11 @@ def load(conn) -> dict:
                 "first_seen": first,
                 "last_seen": last,
                 "qa_like": bool(QA_TITLE.search(title or ""))
+                and not DUMMY_TITLE.search(title or "")
                 and (len(sk) >= 2 or (analysed.get((s, e)) == "snippet" and bool(STRONG_QA_TITLE.search(title or "")))),
                 "salary": usd_range(title) or usd_range(payload.get("salary_raw")),
+                "place": place or None,
+                "remote": is_remote(payload.get("work_format"), place, title),
                 "work_format": payload.get("work_format"),
                 "domain": payload.get("domain"),
                 "experience": payload.get("experience"),

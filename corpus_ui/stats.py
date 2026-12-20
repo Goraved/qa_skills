@@ -729,3 +729,27 @@ def compare(rows, by, value, limit=12) -> dict:
         "levels": levels if by != "level" else [],
         "listings": sorted((r for g in here for r in g["rows"]), key=lambda r: (r["title"], r["id"])),
     }
+
+
+# ---------------------------------------------------------------- a set of skills against listings
+def match(rows, have) -> list[dict]:
+    """Listings with how many of their skills are in `have`, best first; `missing` lists the rest, common ones first."""
+    have = set(have)
+    common = Counter(n for r in rows for n in r["skills"])
+    out = []
+    for r in rows:
+        need = set(r["skills"])
+        out.append(
+            {
+                **r,
+                "known": len(need & have),
+                "need": len(need),
+                "missing": sorted(need - have, key=lambda n: (-common[n], n)),
+            }
+        )
+    return sorted(out, key=lambda r: (-match_score(r["known"], r["need"]), -r["known"], r["title"]))
+
+
+def match_score(known, need) -> float:
+    """Share of a listing's skills that are known, damped so a text naming two skills cannot top one naming ten."""
+    return known / (need + 4)
