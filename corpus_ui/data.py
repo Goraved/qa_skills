@@ -3,6 +3,7 @@
 import re
 
 from collector import dedup, storage
+from collector.skills import choose_text
 from corpus_ui import stats
 
 QA_TITLE = re.compile(r"\bqa\b|\baqa\b|\bqc\b|sdet|quality|test|тест|якост|перевір", re.IGNORECASE)
@@ -45,6 +46,49 @@ _REMOTE = re.compile(r"віддален|\bremote\b", re.IGNORECASE)
 def is_remote(*texts) -> bool:
     """Whether the source or the title says the work can be remote. False means "not said", not "in the office"."""
     return any(_REMOTE.search(t or "") for t in texts)
+
+
+_ENGLISH = re.compile(r"english|англійськ|английск", re.IGNORECASE)
+# Djinni's own scale, so a value read from text compares with a card value. Order matters: "upper-intermediate" first.
+_ENGLISH_LEVEL = re.compile(
+    r"(?P<B2>upper[\s-]*intermediate|вище (?:за )?середн\w+|выше среднего)|(?P<A2>pre[\s-]*intermediate)"
+    r"|(?P<B1>intermediate|середн(?:ій|ього|ьому|ий)|средн(?:ий|его))|(?P<C1>advanced(?! user)|fluent|fluency)"
+    r"|(?P<A1>elementary|beginner)|\b(?P<code>[ABCАВС][12])(?![\w])",
+    re.IGNORECASE,
+)
+_CYRILLIC_CODES = str.maketrans("АВС", "ABC")
+_PHRASE_END = re.compile(r"[;•·!?\n|]|\.\s")
+_YEARS = re.compile(
+    r"(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s*\+?\s*(?:[-–—]\s*\d{1,2}\s*)?\+?\s*"
+    r"(?:years?|yrs?|рок(?:и|ів|у)|рік|лет|года?)(?!\w)",
+    re.IGNORECASE,
+)
+_EXPERIENCE = re.compile(r"experience|досвід|опыт|\bQA\b|testing|тестуван|тестиров", re.IGNORECASE)
+_COMPANY_AGE = re.compile(r"market|ринк|рынк|founded|заснован|основан", re.IGNORECASE)
+
+
+def english_from_text(text: str) -> str | None:
+    """The lowest level named in the phrase of the first mention of English that names one; None without a level."""
+    for mention in _ENGLISH.finditer(text or ""):
+        before = _PHRASE_END.split(text[max(0, mention.start() - 60) : mention.start()])[-1]
+        after = _PHRASE_END.split(text[mention.end() : mention.end() + 60])[0]
+        found = [
+            m["code"].upper().translate(_CYRILLIC_CODES) if m.lastgroup == "code" else m.lastgroup
+            for m in _ENGLISH_LEVEL.finditer(f"{before} {mention[0]} {after}")
+        ]
+        if found:
+            return min(found)
+    return None
+
+
+def experience_from_text(text: str) -> float | None:
+    """Years of experience asked for: the first "N years" (the lower end of a range) that speaks of experience."""
+    for m in _YEARS.finditer(text or ""):
+        years = float(m[1].replace(",", "."))
+        near = text[max(0, m.start() - 60) : m.end() + 60]
+        if 0 < years <= 10 and _EXPERIENCE.search(near) and not _COMPANY_AGE.search(near):
+            return years
+    return None
 
 
 def load(conn) -> dict:
@@ -97,6 +141,15 @@ def load(conn) -> dict:
             "and payload->'company_tags' ?| array['Продуктова компанія', 'Product']"
         )
     } - {None}
+    texts = {
+        (s, e): (payload, description)
+        for s, e, payload, description in conn.execute(
+            "select l.source, l.external_id, r.payload, d.payload->>'description' from listings l "
+            "join raw_items r on r.source = l.source and r.external_id = l.external_id and r.content_hash = l.current_hash "
+            "left join listing_details d on d.source = l.source and d.external_id = l.external_id "
+            "and d.for_content_hash = l.current_hash"
+        )
+    }
     published, source_date = {}, {}
     rows = []
     for s, e, title, url, first, last, pub, raw_date in conn.execute(
@@ -111,6 +164,12 @@ def load(conn) -> dict:
         city, agency = robota.get(e, (None, None)) if s == "robota" else (None, None)
         company = f.company_name or f.company or "?"
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
+        # what the source states in its own field stays apart from what is only read out of the text
+        text = choose_text(*texts[(s, e)])[0] if (s, e) in texts else ""
+        english_text = None if payload.get("english") else english_from_text(text)
+        years_text = None if payload.get("experience") else experience_from_text(text)
+        card_years = re.search(r"\d+(?:\.\d+)?", payload.get("experience") or "")
+        years = float(card_years[0]) if card_years else years_text
         rows.append(
             {
                 "source": s,
@@ -140,6 +199,9 @@ def load(conn) -> dict:
                 "domain": payload.get("domain"),
                 "experience": payload.get("experience"),
                 "english": payload.get("english"),
+                "english_text": english_text,
+                "experience_text": years_text,
+                "level_by_experience": None if f.levels else stats.level_from_experience(years),
                 "views": views,
                 "applications": apps,
                 "window": window,

@@ -140,6 +140,9 @@ def listings(conn, rows, start, end, sources):
                 r["per_day"],
                 *(sorted(shared.get(r["group"], {}).get(field, {})) for field in stats.SHARED_FACTS),
                 r["company_type"],
+                r["english_text"],
+                r["experience_text"],
+                r["level_by_experience"],
             )
         )
     return cols, out
@@ -268,6 +271,9 @@ COLUMN_NAMES = {
         "group_english",
         "group_domain",
         "company_type",
+        "english_from_text",
+        "experience_years_from_text",
+        "level_from_experience",
     ],
     "skills": [
         "source",

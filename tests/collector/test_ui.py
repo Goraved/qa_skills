@@ -47,6 +47,9 @@ def row(source, ext, group, **kw):
         "per_day": None,
         "republished": False,
         "company_type": None,
+        "english_text": None,
+        "experience_text": None,
+        "level_by_experience": None,
         "sections": {},
         "published": None,
         "text_source": None,
@@ -1084,3 +1087,24 @@ def test_company_type_and_who_counts_as_an_employer():
         row("dou", "2", "2", company="Ajax Systems", company_type="product"),
     ]
     assert [(c["company"], c["type"]) for c in stats.companies(rows)] == [("Ajax Systems", "product")]
+
+
+@pytest.mark.parametrize(
+    "text,english,years",
+    [
+        ("5+ years of experience. English: Upper-Intermediate or higher.", "B2", 5),
+        ("Intermediate English (B1+) or higher", "B1", None),
+        ("Upper-Intermediate (B2) to Advanced (C1) English. 2-3 years in QA", "B2", 2),
+        ("Досвід тестування від 1,5 року. Англійська — середній рівень", "B1", 1.5),
+        ("Впевнений advanced user ПК; знання англійської мови", None, None),
+        ("English-speaking team. We have 8 years on the market, testing hardware.", None, None),
+        ("A B2B product, 12 years of testing", None, None),
+    ],
+)
+def test_english_and_experience_read_from_text(text, english, years):
+    assert data.english_from_text(text) == english
+    assert data.experience_from_text(text) == years
+
+
+def test_level_from_experience():
+    assert [stats.level_from_experience(y) for y in (0.5, 2, 5, None)] == ["Junior", "Middle", "Senior", None]

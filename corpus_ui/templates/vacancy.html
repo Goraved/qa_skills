@@ -13,7 +13,9 @@
  {% if r.salary %}<div class="kpi"><dt>Зарплата</dt><dd><span class="num fs-lg">${{ r.salary[0] }}–{{ r.salary[1] }}</span></dd></div>{% endif %}
  {% if r.views is not none %}<div class="kpi"><dt>Перегляди / відгуки</dt><dd><span class="num fs-lg">{{ r.views }} / {{ r.applications }}</span><small>{% if r.window %}відгуки за {{ r.window }} днів{% else %}відгуки за весь час{% endif %}{% if r.per_day is not none %} · {{ r.per_day|uk }} за день{% endif %}</small></dd></div>{% endif %}
 </dl>
-<p class="small mut">{% if r.domain %}Галузь: {{ r.domain }}. {% endif %}{% if r.experience %}Досвід: {{ r.experience }}. {% endif %}{% if r.english %}Англійська: {{ r.english }}.{% endif %}</p>
+<p class="small mut">{% if r.domain %}Галузь: {{ r.domain }}. {% endif %}{% if r.experience %}Досвід: {{ r.experience }}. {% endif %}{% if r.english %}Англійська: {{ r.english }}.{% endif %}
+ {% if r.experience_text is not none %}Досвід із тексту: {{ r.experience_text|uk }} р.{% endif %} {% if r.english_text %}Англійська з тексту: {{ r.english_text }}.{% endif %}
+ {% if r.level_by_experience %}Рівень у назві не вказано; за досвідом це орієнтовно {{ r.level_by_experience }}.{% endif %}</p>
 {% if borrowed %}<p class="small">З дублів в інших джерелах: {% for label, value, sources in borrowed %}{{ label }}: <b>{{ value }}</b> ({{ sources|join(', ') }}){{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}
 {% if not r.analysed %}<p class="callout" role="note">Навички для цієї версії тексту ще не проаналізовано.</p>{% endif %}
 <h2>Навички ({{ r.skills|length }})</h2>
