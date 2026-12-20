@@ -14,3 +14,5 @@
 {% endmacro %}
 {% macro csv(name, label='Завантажити CSV') %}<a class="btn small" href="/table/{{ name }}.csv{{ qs() }}" download>{{ label }}</a>{% endmacro %}
 {% macro empty_note(rows) %}{% if not rows %}<p class="empty">Немає даних за вибрані фільтри. Змініть період або вибірку.</p>{% endif %}{% endmacro %}
+{# "how to read" block: (term, explanation) pairs #}
+{% macro how(items) %}<details class="how"><summary>Як це читати</summary><dl>{% for t, d in items %}<dt>{{ t }}</dt><dd>{{ d }}</dd>{% endfor %}</dl></details>{% endmacro %}

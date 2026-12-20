@@ -1,15 +1,10 @@
 {% extends "base.html" %}{% block title %}Експорт{% endblock title %}
-{% block filters %}{% endblock filters %}
+{% set page_fields = ('source',) %}
+{% block pagefilters %}<div class="checks" role="group" aria-label="Сайти (без вибору — усі)">{% for s in sources %}<label><input type="checkbox" id="src-{{ s }}" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}>{{ s }}</label>{% endfor %}</div>{% endblock pagefilters %}
 {% block head %}<h1>Експорт даних</h1>
 <p class="lede">Усе, що є в базі, за вибраний період: сирі набори, таблиці зі сторінок і готовий архів. Файли в UTF-8 з BOM, тож Excel читає українські літери.</p>{% endblock head %}
 {% block body %}
-<form class="filters" method="get" action="/export" aria-label="Параметри вивантаження">
- <div class="grp"><div><label for="e-from">Активні від</label><input id="e-from" type="date" name="from" value="{{ from_ }}"></div>
-  <div><label for="e-to">до (включно)</label><input id="e-to" type="date" name="to" value="{{ to_ }}"></div></div>
- <fieldset><legend>Джерела (без вибору — усі)</legend><div class="grp">{% for s in sources %}<label><input type="checkbox" name="source" value="{{ s }}" {{ 'checked' if s in chosen }}> {{ s }}</label>{% endfor %}</div></fieldset>
- <fieldset><legend>Вибірка</legend><div class="grp"><label><input type="radio" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}> QA-подібні</label>
-  <label><input type="radio" name="scope" value="all" {{ 'checked' if scope == 'all' }}> усі оголошення</label></div></fieldset>
- <button type="submit" class="btn primary">Порахувати рядки</button></form>
+
 {% set tail %}?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{% for s in chosen %}&source={{ s }}{% endfor %}{% endset %}
 <div class="panel mb5"><div class="panel-head"><div><h3>Усе за період одним архівом</h3>
 <p class="small mut m0">Шість сирих наборів, десять аналітичних таблиць і README з описом полів і обмежень.</p></div>

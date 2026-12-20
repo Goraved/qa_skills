@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "set -a; [ -f .env.local ] && . ./.env.local; set +a; exec uv run python -m corpus_ui"],
+      "port": 5055
+    }
+  ]
+}

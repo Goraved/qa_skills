@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
+import psycopg
 from flask import Flask, Response, abort, render_template, request, send_from_directory
 
 from collector import db
@@ -37,7 +38,10 @@ def favicon():
 
 
 def connect():
-    return db.connect(os.environ["DATABASE_URL"])
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        abort(503, "Сайт не налаштовано: немає змінної середовища DATABASE_URL.")
+    return db.connect(url)
 
 
 def corpus():
@@ -82,6 +86,51 @@ def period_label(f):
     return f"до {fmt(f['end'] - timedelta(days=1))}" if f["end"] else "весь час"
 
 
+PRESETS = (("7 днів", 7), ("30 днів", 30), ("Весь час", None))
+CATEGORY_LABELS = {
+    "language": "Мови", "web_automation": "Веб-автоматизація", "mobile_automation": "Мобільна автоматизація",
+    "mobile_tool": "Мобільні інструменти", "test_framework": "Тестові фреймворки", "bdd": "BDD",
+    "api_tool": "API-інструменти", "protocol": "Протоколи", "perf_tool": "Навантаження", "ci_cd": "CI/CD",
+    "build_tool": "Збірка", "vcs": "Контроль версій", "infra": "Інфраструктура", "cloud": "Хмари",
+    "device_cloud": "Ферми пристроїв", "os": "Операційні системи", "database": "Бази даних",
+    "messaging": "Черги повідомлень", "observability": "Моніторинг", "web_basics": "Веб-основи", "network": "Мережі",
+    "embedded": "Embedded", "compliance": "Стандарти", "business_systems": "Бізнес-системи",
+    "office_tools": "Офісні інструменти", "analytics": "Аналітика", "domain_knowledge": "Доменні знання",
+    "collaboration": "Співпраця", "dev_framework": "Фреймворки розробки", "issue_tracking": "Трекери задач",
+    "test_management": "Тест-менеджмент", "documentation": "Документація", "debug_tool": "Налагодження",
+    "security": "Безпека", "testing_type": "Види тестування", "process": "Процеси", "methodology": "Методології",
+    "certification": "Сертифікати", "architecture": "Архітектура", "ai_usage": "AI-інструменти",
+    "ai_testing": "Тестування AI", "ai_mention": "Згадка AI", "ml": "ML",
+}  # fmt: skip
+SECTION_LABELS = {
+    "title": "назва", "requirements": "вимоги", "nice_to_have": "буде плюсом", "responsibilities": "обов'язки",
+    "offer": "пропозиція", "company": "про компанію", "unknown": "не визначено",
+}  # fmt: skip
+STALE_HOURS = 14  # the same limit collector.health uses: two missed runs
+
+
+@app.template_filter("cat")
+def category_label(value):
+    """Ukrainian name of a skill category on the pages; CSV exports keep the stable keys."""
+    return CATEGORY_LABELS.get(value, value)
+
+
+@app.template_filter("section")
+def section_label(value):
+    return SECTION_LABELS.get(value, value)
+
+
+def presets():
+    """(label, href, active) for the period switch; the period is in UTC like every other date here."""
+    today = datetime.now(UTC).date()
+    frm, to = request.args.get("from", ""), request.args.get("to", "")
+    out = []
+    for label, days in PRESETS:
+        start = (today - timedelta(days=days - 1)).isoformat() if days else ""
+        out.append((label, request.path + qs(**{"from": start, "to": ""}), frm == start and not to))
+    return out
+
+
 def qs(**over):
     """The current scope and period as a query string, so navigation keeps them; `over` adds or replaces keys."""
     p = {
@@ -90,7 +139,9 @@ def qs(**over):
         "to": request.args.get("to", ""),
     }
     p.update(over)
-    return "?" + urlencode({k: v for k, v in p.items() if v not in ("", None)})
+    # filters that belong to the current page survive a period change
+    keep = [(k, v) for k, v in request.args.items(multi=True) if over and k in ("q", "source", "cat", "level") and v]
+    return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
 
 
 @app.template_filter("uk")
@@ -104,6 +155,17 @@ def thousands(value):
     return f"{value:,}".replace(",", " ") if isinstance(value, int) else value
 
 
+def _custom_period():
+    """Label of the date picker when the period is not one of the presets."""
+    if not (request.args.get("from") or request.args.get("to")) or any(on for _l, _h, on in presets()):
+        return None
+    try:
+        start, end = export.parse_period(request.args.get("from") or None, request.args.get("to") or None)
+    except ValueError:
+        return None
+    return period_label({"start": start, "end": end})
+
+
 @app.context_processor
 def common():
     return {
@@ -112,8 +174,50 @@ def common():
         "qs": qs,
         "from_": request.args.get("from", ""),
         "to_": request.args.get("to", ""),
+        "presets": presets(),
+        "custom_period": _custom_period(),
         "dou_reports": DOU_SALARY_REPORTS,
     }
+
+
+# ------------------------------------------------------------------------------------------------ errors
+ERRORS = {
+    400: ("Не той запит", "Дата має бути у форматі РРРР-ММ-ДД, а початок періоду — не пізніше за кінець."),
+    404: ("Сторінку не знайдено", "Такої сторінки немає: можливо, вакансію чи навичку вже прибрано з вибірки."),
+    500: ("Щось зламалося", "Сервер не зміг побудувати сторінку. Спробуйте ще раз за хвилину."),
+    503: ("База зараз недоступна", "Не вдалося прочитати дані. Зазвичай допомагає повторити за кілька секунд."),
+}
+
+
+def _error(code, text=None):
+    title, default = ERRORS[code]
+    return render_template("error.html", code=code, title=title, text=text or default), code
+
+
+@app.errorhandler(400)
+def bad_request(_exc):
+    return _error(400)
+
+
+@app.errorhandler(404)
+def not_found(_exc):
+    return _error(404)
+
+
+@app.errorhandler(503)
+def unavailable(exc):
+    return _error(503, exc.description if "DATABASE_URL" in str(exc.description) else None)
+
+
+@app.errorhandler(psycopg.OperationalError)
+def database_down(exc):
+    app.logger.error("database unavailable: %s", type(exc).__name__)  # the message can carry the connection string
+    return _error(503)
+
+
+@app.errorhandler(500)
+def server_error(_exc):
+    return _error(500)
 
 
 # ------------------------------------------------------------------------------------------------ pages
@@ -132,20 +236,23 @@ def overview():
         for m in s["matrix"]
     ]
     m = stats.market(rows)
-    skills = stats.skill_table(rows)["rows"][:15]
+    skills = stats.skill_table(rows)["rows"][:10]
     last = c["runs"][0] if c["runs"] else None
+    share = lambda name: stats.pct(sum(1 for g in info.values() if name in g["skills"]), len(info))
+    finished = next((r[3] for r in c["runs"] if r[4] == "ok" and r[3]), None)
+    age = (datetime.now(UTC) - finished).total_seconds() / 3600 if finished else 0
     kpis = {
+        "auto_pct": share("Test automation"),
+        "manual_pct": share("Manual testing"),
+        "ai_pct": stats.ai(rows)["uses_pct"],
         "groups": len(info),
         "listings": len(rows),
         "companies": len({g["company"] for g in info.values() if g["company"] != "?"}),
-        "cross": o["cross_groups"],
-        "cross_pct": stats.pct(o["cross_groups"], len(info)),
     }
     return render_template(
         "overview.html",
-        c=c,
-        o=o,
         k=kpis,
+        stale=round(age) if age > STALE_HOURS else None,
         f=f,
         last=last,
         findings=stats.insights(rows),

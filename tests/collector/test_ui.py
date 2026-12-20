@@ -462,7 +462,7 @@ def test_design_tokens_meet_wcag_aa_contrast_in_both_themes():
     for theme in (0, 1):
         t = {n: v[theme] for n, v in tokens.items()}
         for fg in ("ink", "mut", "acc", "hot", "ok", "warn"):
-            for bg in ("bg", "surface"):
+            for bg in ("bg", "surface", "raised"):
                 assert _ratio(t[fg], t[bg]) >= 4.5, (theme, fg, bg, _ratio(t[fg], t[bg]))
         assert _ratio(t["on-acc"], t["acc"]) >= 4.5, (theme, "button text")
         assert _ratio(t["line-strong"], t["bg"]) >= 3, (theme, "control borders")
@@ -634,6 +634,54 @@ def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, t
     skill_csv = client.get(f"/export/skills.csv?{period}").data
     assert "evidence" not in header(skill_csv) and b"word7 word8" not in skill_csv
     assert "без текстів" in client.get("/export").data.decode()
+
+
+# ------------------------------------------------------------------ navigation, filters, errors
+def test_presets_keep_page_filters_and_categories_are_named_in_ukrainian(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch, [row("dou", "lab", "gl", skills=sk("Jira", cat="issue_tracking"))])
+    html = client.get("/skills?scope=all&cat=issue_tracking").data.decode()
+    assert "Трекери задач" in html and ">issue_tracking</span>" not in html
+    assert re.search(r'href="/skills\?scope=all&amp;from=[\d-]{10}&amp;cat=issue_tracking">7 днів', html)
+    assert b"issue_tracking" in client.get("/table/skills.csv?scope=all").data  # exports keep the stable keys
+
+
+def test_every_category_of_the_dictionary_has_a_label():
+    from collector import skills
+    from corpus_ui import app as ui
+
+    assert skills.CATEGORIES <= ui.CATEGORY_LABELS.keys()
+
+
+def test_errors_are_pages_of_the_site_and_never_leak_the_connection(monkeypatch):
+    import psycopg
+
+    from corpus_ui import app as ui
+
+    client = ui.app.test_client()
+    missing = client.get("/no-such-page")
+    assert missing.status_code == 404 and "Сторінку не знайдено" in missing.data.decode()
+    monkeypatch.setattr(ui, "_cache", {"at": 0, "value": None})
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    unset = client.get("/")
+    assert unset.status_code == 503 and "DATABASE_URL" in unset.data.decode()
+
+    def down():
+        raise psycopg.OperationalError("could not connect to postgresql://user:sECRET@host/db")
+
+    monkeypatch.setattr(ui, "connect", down)
+    broken = client.get("/")
+    assert broken.status_code == 503 and "Спробувати ще раз" in broken.data.decode() and b"sECRET" not in broken.data
+
+
+def test_stale_data_is_called_out_on_the_dashboard(conn, tmp_path, monkeypatch):
+    from corpus_ui import app as ui
+
+    client = _client(conn, tmp_path, monkeypatch)
+    old = datetime.now(UTC) - timedelta(hours=40)
+    ui._cache["value"]["runs"] = [(1, "schedule", old, old, "ok", 4)]
+    assert "Дані застаріли" in client.get("/?scope=all").data.decode()
+    ui._cache["value"]["runs"] = [(2, "schedule", datetime.now(UTC), datetime.now(UTC), "ok", 4)]
+    assert "Дані застаріли" not in client.get("/?scope=all").data.decode()
 
 
 # ------------------------------------------------------------------ streaming exports

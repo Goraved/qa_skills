@@ -1,5 +1,6 @@
-/* QA SKILLS UI behaviour. Every page works without this file: it only adds sorting, filtering, mode switches,
-   tooltips, the theme switch and two SVG charts. No dependencies, no network. */
+/* QA SKILLS UI behaviour. Every page works without this file: links and forms are ordinary ones. With it, pages and
+   filters are fetched in place, details open in a side panel, and tables, charts and downloads get feedback.
+   No dependencies, no third-party requests. */
 (() => {
   const d = document, root = d.documentElement;
   const $ = (s, r = d) => r.querySelector(s), $$ = (s, r = d) => [...r.querySelectorAll(s)];
@@ -12,8 +13,25 @@
     if (parent) parent.appendChild(n);
     return n;
   };
+  const html = (tag, props = {}, ...children) => {
+    const n = Object.assign(d.createElement(tag), props);
+    n.append(...children);
+    return n;
+  };
+  const DRAWER = /^\/(vacancy\/[^/]+\/[^/]+|skills\/.+|companies\/.+)$/;
+  const FILE = /\.(csv|zip|pdf|json|ico|svg|css|js|txt)$/;
 
-  /* theme: the choice is stored; without one the OS preference decides (CSS light-dark) */
+  /* ---------- toasts ---------- */
+  const toasts = $("#toasts");
+  const toast = (text, { label, action, ttl = 4500 } = {}) => {
+    const box = html("div", { className: "toast" }, html("span", { textContent: text }));
+    if (action) box.append(html("button", { type: "button", textContent: label, onclick: () => { box.remove(); action(); } }));
+    toasts.append(box);
+    if (ttl) setTimeout(() => box.remove(), ttl);
+    return box;
+  };
+
+  /* ---------- theme: stored choice, otherwise the OS preference (CSS light-dark) ---------- */
   const themeBtn = $("#theme");
   const current = () => root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const paintTheme = () => { if (themeBtn) themeBtn.textContent = current() === "dark" ? "Світла тема" : "Темна тема"; };
@@ -25,19 +43,20 @@
     paintTheme();
   });
 
-  /* mobile menu */
+  /* ---------- mobile menu ---------- */
   const side = $("#side"), menu = $("#menu");
-  menu?.addEventListener("click", () => {
-    const open = side.toggleAttribute("data-open");
-    menu.setAttribute("aria-expanded", String(open));
-  });
+  const closeMenu = () => { side?.removeAttribute("data-open"); menu?.setAttribute("aria-expanded", "false"); };
+  menu?.addEventListener("click", () => menu.setAttribute("aria-expanded", String(side.toggleAttribute("data-open"))));
 
-  /* tooltip: shows what the row already says plus the denominator; never the only place for information */
-  const tip = Object.assign(d.createElement("div"), { id: "tip", role: "tooltip" });
+  /* ---------- tooltip: repeats what the row says plus the denominator; never the only place for information ---------- */
+  const tip = html("div", { id: "tip" });
+  tip.setAttribute("role", "tooltip");
   d.body.appendChild(tip);
+  const hideTip = () => delete tip.dataset.show;
   const showTip = (target) => {
     const text = target.dataset.tip;
     if (!text) return;
+    (target.closest("dialog") || d.body).appendChild(tip);
     tip.textContent = text;
     const r = target.getBoundingClientRect();
     tip.dataset.show = "";
@@ -45,34 +64,177 @@
     tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
     tip.style.top = `${r.top - tip.offsetHeight - 8 < 8 ? r.bottom + 8 : r.top - tip.offsetHeight - 8}px`;
   };
-  const hideTip = () => delete tip.dataset.show;
   d.addEventListener("pointerover", (e) => { const t = e.target.closest("[data-tip]"); t ? showTip(t) : hideTip(); });
   d.addEventListener("focusin", (e) => { const t = e.target.closest("[data-tip]"); t ? showTip(t) : hideTip(); });
   d.addEventListener("focusout", hideTip);
-  d.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
+  d.addEventListener("keydown", (e) => { if (e.key === "Escape") { hideTip(); $$("details.period[open]").forEach((x) => (x.open = false)); } });
 
-  /* bar charts: count / share switch */
-  $$("[data-barbox]").forEach((box) => {
-    const bars = $(".bars", box);
-    $$("[data-set-mode]", box).forEach((b) => b.addEventListener("click", () => {
-      bars.dataset.mode = b.dataset.setMode;
-      $$("[data-set-mode]", box).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    }));
+  /* ---------- page fragments ---------- */
+  const fetchPage = async (url, signal) => {
+    const res = await fetch(url, { signal, headers: { Accept: "text/html" } });
+    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+    const main = doc.getElementById("main");
+    if (!main) throw new TypeError("not a page of this site");
+    return { doc, main, url: res.url };
+  };
+
+  /* ---------- navigation without reload ---------- */
+  let inflight;
+  const go = async (href, { push = true, stay = false } = {}) => {
+    inflight?.abort();
+    const mine = (inflight = new AbortController());
+    const main = $("#main");
+    hideTip();
+    d.body.dataset.loading = "";
+    main.setAttribute("aria-busy", "true");
+    const skeleton = stay ? 0 : setTimeout(() => {
+      main.replaceChildren(html("div", { className: "skeleton" }, html("i"), html("i"), html("i"), html("i"),
+        html("span", { className: "sr-only", textContent: "Завантаження…" })));
+    }, 350);
+    try {
+      const page = await fetchPage(href, mine.signal);
+      clearTimeout(skeleton);
+      /* a filter change must not steal what the reader is typing */
+      const a = stay ? d.activeElement : null;
+      const held = a?.id ? { id: a.id, value: a.value, start: a.selectionStart } : null;
+      main.replaceChildren(...page.main.childNodes);
+      $("#nav").replaceChildren(...page.doc.getElementById("nav").childNodes);
+      d.title = page.doc.title;
+      if (push) history.pushState({}, "", page.url);
+      init(main);
+      if (held) {
+        const n = d.getElementById(held.id);
+        if (n) {
+          if (n.type === "search") { n.value = held.value; n.setSelectionRange?.(held.start, held.start); }
+          n.focus({ preventScroll: true });
+        }
+      } else if (!stay) {
+        scrollTo(0, 0);
+        main.focus({ preventScroll: true });
+      }
+    } catch (e) {
+      clearTimeout(skeleton);
+      if (e.name === "AbortError") return;
+      if (e instanceof TypeError && navigator.onLine) { location.assign(href); return; }
+      toast("Не вдалося завантажити сторінку.", { label: "Повторити", action: () => go(href, { push, stay }), ttl: 0 });
+      if ($(".skeleton", main)) location.assign(href);
+    } finally {
+      if (inflight === mine) {
+        delete d.body.dataset.loading;
+        main.removeAttribute("aria-busy");
+      }
+    }
+  };
+
+  /* ---------- side panel with a vacancy, skill or company ---------- */
+  const drawer = $("#drawer"), drawerBody = $("#drawer-body"), drawerOpen = $("#drawer-open");
+  const openDrawer = async (href) => {
+    drawerOpen.href = href;
+    drawerBody.replaceChildren(html("div", { className: "skeleton" }, html("i"), html("i"), html("i"),
+      html("span", { className: "sr-only", textContent: "Завантаження…" })));
+    if (!drawer.open) {
+      history.pushState({ drawer: true }, "");
+      drawer.showModal();
+    }
+    try {
+      const page = await fetchPage(href);
+      if (drawerOpen.href !== new URL(href, location.href).href) return; /* a newer click won */
+      $$("#filters, .actions, [data-page-only]", page.main).forEach((n) => n.remove());
+      drawerBody.replaceChildren(...page.main.childNodes);
+      init(drawerBody);
+      drawer.scrollTop = 0;
+      const h = $("h1", drawerBody);
+      if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+    } catch (e) {
+      drawerBody.replaceChildren(html("p", { className: "empty", textContent: "Не вдалося завантажити. " }),
+        html("button", { type: "button", className: "btn", textContent: "Повторити", onclick: () => openDrawer(href) }));
+    }
+  };
+  drawer?.addEventListener("close", () => { if (history.state?.drawer) history.back(); });
+  drawer?.addEventListener("click", (e) => {
+    if (e.target === drawer || e.target.closest("[data-close]")) drawer.close();
+  });
+  addEventListener("popstate", () => {
+    if (drawer?.open) { drawer.close(); return; }
+    go(location.href, { push: false });
   });
 
-  /* sortable tables */
+  /* ---------- clicks: links and downloads ---------- */
+  const savePdf = async (link) => {
+    if (link.getAttribute("aria-busy")) return;
+    link.setAttribute("aria-busy", "true");
+    const note = toast("Готуємо PDF: це може тривати кілька секунд…", { ttl: 0 });
+    try {
+      const res = await fetch(link.href);
+      if (!res.ok) throw new Error(res.status);
+      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "report.pdf";
+      const a = html("a", { href: URL.createObjectURL(await res.blob()), download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast("PDF готовий.");
+    } catch (e) {
+      toast("Не вдалося сформувати PDF.", { label: "Повторити", action: () => savePdf(link), ttl: 0 });
+    } finally {
+      note.remove();
+      link.removeAttribute("aria-busy");
+    }
+  };
+  d.addEventListener("click", (e) => {
+    $$("details.period[open]").forEach((x) => { if (!x.contains(e.target)) x.open = false; });
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin) return;
+    if (url.pathname.endsWith(".pdf")) { e.preventDefault(); savePdf(a); return; }
+    if (a.hasAttribute("download") || FILE.test(url.pathname)) { toast("Файл формується, завантаження почнеться саме."); return; }
+    if (a.target || (url.hash && url.pathname === location.pathname && url.search === location.search)) return;
+    e.preventDefault();
+    closeMenu();
+    if (a === drawerOpen || (drawer?.open && !DRAWER.test(url.pathname))) {
+      history.replaceState({}, "");
+      drawer.close();
+      go(url.href);
+    } else if (drawer && DRAWER.test(url.pathname)) openDrawer(url.href);
+    else go(url.href);
+  });
+
+  /* ---------- forms: apply on change, search as you type, no full reload ---------- */
+  d.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (form.method !== "get") return;
+    e.preventDefault();
+    const url = new URL(form.getAttribute("action") || location.pathname, location.href);
+    const params = new URLSearchParams();
+    for (const [k, v] of new FormData(form)) if (v !== "") params.append(k, v);
+    url.search = params.toString();
+    go(url.href, { stay: true });
+  });
+  d.addEventListener("change", (e) => {
+    const input = e.target, form = input.form;
+    if (!form || !("auto" in form.dataset) || input.type === "search" || input.type === "number") return;
+    if (input.type === "date" && input.value && input.value < "2020") return; /* the year is still being typed */
+    form.requestSubmit();
+  });
+  let typing;
+  d.addEventListener("input", (e) => {
+    const input = e.target;
+    if (!input.form || !("auto" in input.form.dataset) || (input.type !== "search" && input.type !== "number")) return;
+    clearTimeout(typing);
+    typing = setTimeout(() => input.form.requestSubmit(), 400);
+  });
+
+  /* ---------- per-page enhancements, run again for every swapped fragment ---------- */
   const num = (s) => { const v = parseFloat(String(s).replace(/\s| /g, "").replace(",", ".").replace(/[^\d.\-]/g, "")); return Number.isNaN(v) ? null : v; };
-  $$("table.sortable").forEach((table) => {
+
+  const sortable = (table) => {
     const heads = $$("thead th", table);
     heads.forEach((th, i) => {
       if (th.dataset.nosort !== undefined) return;
-      const b = d.createElement("button");
-      b.type = "button";
-      b.textContent = th.textContent;
-      th.textContent = "";
-      th.appendChild(b);
+      const b = html("button", { type: "button" });
+      b.append(...th.childNodes);
+      th.append(b);
       b.addEventListener("click", () => {
-        const dir = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+        const dir = th.getAttribute("aria-sort") === "descending" ? "ascending" : "descending";
         heads.forEach((h) => h.removeAttribute("aria-sort"));
         th.setAttribute("aria-sort", dir);
         const body = $("tbody", table);
@@ -82,14 +244,14 @@
           const r = nx !== null && ny !== null ? nx - ny : x.localeCompare(y, "uk");
           return dir === "ascending" ? r : -r;
         });
-        rows.forEach((r) => body.appendChild(r));
+        body.append(...rows);
       });
     });
-  });
+  };
 
-  /* table filter with a live count for screen readers */
-  $$("input[data-filter]").forEach((input) => {
-    const table = $("#" + input.dataset.filter), out = $("#" + input.dataset.filter + "-count");
+  const tableFilter = (input, scope) => {
+    const table = $("#" + input.dataset.filter, scope), out = $("#" + input.dataset.filter + "-count", scope);
+    if (!table) return;
     input.addEventListener("input", () => {
       const q = input.value.trim().toLowerCase();
       let shown = 0;
@@ -100,63 +262,73 @@
       });
       if (out) out.textContent = `Показано ${shown}`;
     });
-  });
+  };
+
+  const barbox = (box) => {
+    const bars = $(".bars", box);
+    $$("[data-set-mode]", box).forEach((b) => b.addEventListener("click", () => {
+      bars.dataset.mode = b.dataset.setMode;
+      $$("[data-set-mode]", box).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    }));
+  };
 
   /* compare skills by level: chips pick up to four skills, the bars are redrawn from the embedded numbers */
-  const cmp = $("#cmp");
-  if (cmp) {
-    const data = JSON.parse($("#cmp-data").textContent);
-    const out = $("#cmp-out"), chips = $$("button[data-skill]", cmp);
+  const compare = (cmp) => {
+    const data = JSON.parse($("#cmp-data", cmp).textContent);
+    const out = $("#cmp-out", cmp), chips = $$("button[data-skill]", cmp);
+    const picked = () => chips.filter((c) => c.getAttribute("aria-pressed") === "true");
     const draw = () => {
-      const picked = chips.filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.dataset.skill);
       out.replaceChildren();
-      if (!picked.length) { out.append(Object.assign(d.createElement("p"), { className: "empty", textContent: "Оберіть хоча б одну навичку." })); return; }
-      for (const name of picked) {
-        const h = Object.assign(d.createElement("h3"), { textContent: name });
-        const ol = Object.assign(d.createElement("ol"), { className: "bars" });
+      if (!picked().length) { out.append(html("p", { className: "empty", textContent: "Оберіть хоча б одну навичку." })); return; }
+      for (const { dataset: { skill } } of picked()) {
+        const ol = html("ol", { className: "bars" });
         ol.dataset.mode = "pct";
         data.levels.forEach(([lv, n], k) => {
-          const v = data.skills[name][k], li = d.createElement("li");
-          li.dataset.tip = `${name}, ${lv}: ${fmt.format(v)}% із ${n} груп`;
-          li.innerHTML = `<span class="lbl"></span><span class="trk" aria-hidden="true"><i></i></span><span class="val"><b class="vp"></b></span>`;
-          $(".lbl", li).textContent = `${lv} (n=${n})`;
-          $("i", li).style.setProperty("--wp", Math.max(v, 0));
-          $(".vp", li).textContent = `${fmt.format(v)}%`;
-          ol.appendChild(li);
+          const v = data.skills[skill][k];
+          const bar = html("i"), li = html("li", {},
+            html("span", { className: "lbl", textContent: `${lv} (n=${n})` }),
+            html("span", { className: "trk" }, bar),
+            html("span", { className: "val", textContent: `${fmt.format(v)}%` }));
+          li.dataset.tip = `${skill}, ${lv}: ${fmt.format(v)}% із ${n} груп`;
+          bar.style.setProperty("--wp", Math.max(v, 0));
+          ol.append(li);
         });
-        out.append(h, ol);
+        out.append(html("h3", { textContent: skill }), ol);
       }
     };
     chips.forEach((c) => c.addEventListener("click", () => {
       const on = c.getAttribute("aria-pressed") === "true";
-      if (!on && chips.filter((x) => x.getAttribute("aria-pressed") === "true").length >= 4) return;
+      if (!on && picked().length >= 4) { toast("Порівнюємо не більше чотирьох навичок."); return; }
       c.setAttribute("aria-pressed", String(!on));
       draw();
     }));
     draw();
-  }
+  };
+
+  /* charts are drawn at the width of their box and redrawn when it changes */
+  const redraws = new WeakMap();
+  const resize = new ResizeObserver((entries) => entries.forEach(({ target, contentRect }) => {
+    const state = redraws.get(target);
+    if (state && contentRect.width && Math.abs(contentRect.width - state.width) > 24) {
+      state.width = contentRect.width;
+      state.draw(contentRect.width);
+    }
+  }));
+  const responsive = (box, draw) => {
+    const width = box.clientWidth || 640;
+    redraws.set(box, { width, draw });
+    draw(width);
+    resize.observe(box);
+  };
 
   /* scatter: views against applications, one point per listing; shape and legend, not colour alone */
-  const sc = $("#scatter");
-  if (sc) {
-    const pts = JSON.parse($("#scatter-data").textContent);
-    const W = 680, H = 380, m = { l: 52, r: 14, t: 12, b: 44 };
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": $("#scatter-label").textContent });
-    sc.appendChild(svg);
+  const scatter = (sc, scope) => {
+    const pts = JSON.parse($("#scatter-data", scope).textContent);
     const cats = [...new Set(pts.map((p) => p.cat))];
     const shapes = ["circle", "square", "diamond", "triangle"];
+    const fills = ["var(--acc)", "var(--hot)", "var(--warn)", "var(--ok)"];
     const hidden = new Set();
-    const lg = (v) => Math.log10(v + 1);
-    const mx = lg(Math.max(...pts.map((p) => p.x), 10)), my = lg(Math.max(...pts.map((p) => p.y), 10));
-    const X = (v) => m.l + (lg(v) / mx) * (W - m.l - m.r), Y = (v) => H - m.b - (lg(v) / my) * (H - m.t - m.b);
-    for (const t of [0, 1, 10, 100, 1000, 10000]) {
-      if (lg(t) <= mx) { el("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, class: "grid-l" }, svg); el("text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle" }, svg).textContent = fmt.format(t); }
-      if (lg(t) <= my) { el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "grid-l" }, svg); el("text", { x: m.l - 8, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = fmt.format(t); }
-    }
-    el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "axis" }, svg);
-    el("line", { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, class: "axis" }, svg);
-    el("text", { x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }, svg).textContent = "Перегляди (логарифмічна шкала)";
-    el("text", { x: 14, y: H / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${H / 2})` }, svg).textContent = "Відгуки за 30 днів (лог.)";
+    let nodes = [];
     const mark = (shape, cx, cy, a, parent) => {
       const r = 6;
       if (shape === "square") return el("rect", { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r, ...a }, parent);
@@ -164,59 +336,108 @@
       if (shape === "triangle") return el("polygon", { points: `${cx},${cy - r - 1} ${cx + r + 1},${cy + r} ${cx - r - 1},${cy + r}`, ...a }, parent);
       return el("circle", { cx, cy, r: r, ...a }, parent);
     };
-    const fills = ["var(--acc)", "var(--hot)", "var(--warn)", "var(--ok)"];
-    const layer = el("g", {}, svg);
-    const nodes = pts.map((p) => {
-      const k = cats.indexOf(p.cat) % 4;
-      const n = mark(shapes[k], X(p.x), Y(p.y), { class: "pt", fill: fills[k], tabindex: 0, role: "img",
-        "aria-label": `${p.t}, ${p.c}: ${p.x} переглядів, ${p.y} відгуків`, "data-tip": `${p.t} · ${p.c}: ${p.x} переглядів, ${p.y} відгуків` }, layer);
-      n.dataset.cat = p.cat;
-      return n;
+    const paint = () => nodes.forEach((n) => { n.style.display = hidden.has(n.dataset.cat) ? "none" : ""; });
+    responsive(sc, (width) => {
+      const W = Math.round(width), H = Math.round(Math.min(420, Math.max(300, W * 0.56))), m = { l: 48, r: 10, t: 12, b: 44 };
+      const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": $("#scatter-label", scope).textContent });
+      sc.replaceChildren(svg);
+      const lg = (v) => Math.log10(v + 1);
+      const mx = lg(Math.max(...pts.map((p) => p.x), 10)), my = lg(Math.max(...pts.map((p) => p.y), 10));
+      const X = (v) => m.l + (lg(v) / mx) * (W - m.l - m.r), Y = (v) => H - m.b - (lg(v) / my) * (H - m.t - m.b);
+      for (const t of [0, 1, 10, 100, 1000, 10000]) {
+        if (lg(t) <= mx) { el("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, class: "grid-l" }, svg); el("text", { x: X(t), y: H - m.b + 17, "text-anchor": "middle" }, svg).textContent = fmt.format(t); }
+        if (lg(t) <= my) { el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "grid-l" }, svg); el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = fmt.format(t); }
+      }
+      el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "axis" }, svg);
+      el("line", { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, class: "axis" }, svg);
+      el("text", { x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }, svg).textContent = "Перегляди (логарифмічна шкала)";
+      el("text", { x: 12, y: H / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${H / 2})` }, svg).textContent = "Відгуки за 30 днів";
+      const layer = el("g", {}, svg);
+      nodes = pts.map((p) => {
+        const k = cats.indexOf(p.cat) % 4;
+        const label = `${p.t} · ${p.c}: ${p.x} переглядів, ${p.y} відгуків`;
+        const n = mark(shapes[k], X(p.x), Y(p.y), { class: "pt", fill: fills[k], tabindex: 0, role: "img", "aria-label": label, "data-tip": label }, layer);
+        n.dataset.cat = p.cat;
+        return n;
+      });
+      paint();
     });
-    const legend = $("#scatter-legend");
+    const legend = $("#scatter-legend", scope);
     cats.forEach((cat, k) => {
-      const b = d.createElement("button");
-      b.type = "button";
-      b.setAttribute("aria-pressed", "true");
       const s = el("svg", { viewBox: "0 0 14 14", "aria-hidden": "true" });
       mark(shapes[k % 4], 7, 7, { fill: fills[k % 4] }, s);
-      b.append(s, `${cat} (${pts.filter((p) => p.cat === cat).length})`);
+      const b = html("button", { type: "button" }, s, `${cat} (${pts.filter((p) => p.cat === cat).length})`);
+      b.setAttribute("aria-pressed", "true");
       b.addEventListener("click", () => {
-        const off = !hidden.has(cat);
-        off ? hidden.add(cat) : hidden.delete(cat);
-        b.setAttribute("aria-pressed", String(!off));
-        nodes.forEach((n) => { if (n.dataset.cat === cat) n.style.display = off ? "none" : ""; });
+        hidden.has(cat) ? hidden.delete(cat) : hidden.add(cat);
+        b.setAttribute("aria-pressed", String(!hidden.has(cat)));
+        paint();
       });
-      legend.appendChild(b);
+      legend.append(b);
     });
-  }
+  };
 
-  /* timeline: new and active listings per day; needs two days of history to say anything */
-  const tl = $("#timeline");
-  if (tl) {
-    const data = JSON.parse($("#timeline-data").textContent);
+  /* lines over time; needs two points to say anything. data-series: [[key, name, dashed?]] */
+  const lines = (tl) => {
+    const data = JSON.parse(tl.nextElementSibling.textContent);
+    const series = JSON.parse(tl.dataset.series);
     if (data.days.length < 2) {
-      tl.append(Object.assign(d.createElement("p"), { className: "empty",
-        textContent: `Історії ${data.days.length} ${data.days.length === 1 ? "день" : "днів"}: лінія тренду з'явиться, коли збір накопичить щонайменше два дні.` }));
-    } else {
-      const W = 680, H = 260, m = { l: 44, r: 14, t: 12, b: 34 };
-      const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": $("#timeline-label").textContent });
-      tl.appendChild(svg);
-      const top = Math.max(...data.active, ...data.first, 1);
+      tl.append(html("p", { className: "empty", textContent: `Історії ${data.days.length} ${data.days.length === 1 ? "день" : "днів"}: лінія тренду з'явиться, коли збір накопичить щонайменше два дні.` }));
+      return;
+    }
+    const colors = ["var(--acc)", "var(--hot)", "var(--warn)", "var(--ok)"];
+    const box = html("div"), legend = html("div", { className: "legend" });
+    series.forEach(([, name, dashed], k) => {
+      const s = el("svg", { viewBox: "0 0 14 14", "aria-hidden": "true" });
+      el("line", { x1: 0, x2: 14, y1: 7, y2: 7, stroke: colors[k], "stroke-width": 3, "stroke-dasharray": dashed ? "4 3" : "" }, s);
+      legend.append(html("span", {}, s, name));
+    });
+    tl.append(legend, box);
+    responsive(box, (width) => {
+      const W = Math.round(width), H = 240, m = { l: 40, r: 10, t: 10, b: 30 };
+      const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tl.dataset.label });
+      box.replaceChildren(svg);
+      const top = Math.max(...series.flatMap(([key]) => data[key].filter((v) => v !== null)), 1);
       const X = (i) => m.l + (i / (data.days.length - 1)) * (W - m.l - m.r), Y = (v) => H - m.b - (v / top) * (H - m.t - m.b);
       for (let k = 0; k <= 4; k++) {
         const v = Math.round((top * k) / 4);
         el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "grid-l" }, svg);
-        el("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt.format(v);
+        el("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt.format(v);
       }
-      const every = Math.ceil(data.days.length / 8);
-      data.days.forEach((day, i) => { if (i % every === 0) el("text", { x: X(i), y: H - 10, "text-anchor": "middle" }, svg).textContent = day.slice(5); });
-      const series = [["active", "Активні", "var(--acc)", ""], ["first", "Нові за день", "var(--hot)", "5 4"]];
-      for (const [key, name, color, dash] of series) {
-        el("polyline", { points: data[key].map((v, i) => `${X(i)},${Y(v)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2.5, "stroke-dasharray": dash }, svg);
-        data[key].forEach((v, i) => el("circle", { cx: X(i), cy: Y(v), r: 4.5, fill: color, class: "pt", tabindex: 0, role: "img",
-          "aria-label": `${name}, ${data.days[i]}: ${v}`, "data-tip": `${name}, ${data.days[i]}: ${v}` }, svg));
-      }
-    }
+      const every = Math.ceil(data.days.length / Math.max(2, Math.floor(W / 70)));
+      data.days.forEach((day, i) => { if (i % every === 0) el("text", { x: X(i), y: H - 8, "text-anchor": "middle" }, svg).textContent = day.slice(5); });
+      series.forEach(([key, name, dashed], k) => {
+        const points = data[key].map((v, i) => (v === null ? null : `${X(i)},${Y(v)}`)).filter(Boolean);
+        el("polyline", { points: points.join(" "), fill: "none", stroke: colors[k], "stroke-width": 2.5, "stroke-dasharray": dashed ? "5 4" : "" }, svg);
+        data[key].forEach((v, i) => {
+          if (v === null) return;
+          el("circle", { cx: X(i), cy: Y(v), r: 4.5, fill: colors[k], class: "pt", tabindex: data.days.length > 20 ? -1 : 0, role: "img",
+            "aria-label": `${name}, ${data.days[i]}: ${v}`, "data-tip": `${name}, ${data.days[i]}: ${v}` }, svg);
+        });
+      });
+    });
+  };
+
+  /* "14 год тому" next to the absolute date that is already in the HTML */
+  const relative = new Intl.RelativeTimeFormat("uk", { numeric: "auto" });
+  const ago = (node) => {
+    const min = (Date.parse(node.dateTime) - Date.now()) / 60000;
+    if (!Number.isFinite(min)) return;
+    node.title = node.textContent;
+    node.textContent = Math.abs(min) < 60 ? relative.format(Math.round(min), "minute")
+      : Math.abs(min) < 2880 ? relative.format(Math.round(min / 60), "hour") : relative.format(Math.round(min / 1440), "day");
+  };
+
+  function init(scope) {
+    $$("[data-barbox]", scope).forEach(barbox);
+    $$("table.sortable", scope).forEach(sortable);
+    $$("input[data-filter]", scope).forEach((i) => tableFilter(i, scope));
+    $$("#cmp", scope).forEach(compare);
+    $$("#scatter", scope).forEach((s) => scatter(s, scope));
+    $$("[data-series]", scope).forEach(lines);
+    $$("time[data-rel]", scope).forEach(ago);
+    $$("[data-toast]", scope).forEach((n) => toast(n.dataset.toast, { ttl: 8000 }));
   }
+  init(d);
+  addEventListener("offline", () => toast("Немає з'єднання з інтернетом."));
 })();

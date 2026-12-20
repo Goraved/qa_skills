@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock title %}
+{% block filters %}{% endblock filters %}
+{% block head %}<h1>{{ title }}</h1>
+<p class="lede">{{ text }}</p>{% endblock head %}
+{% block body %}
+<p class="actions">{% if code >= 500 %}<a class="btn primary" href="{{ request.full_path }}">Спробувати ще раз</a>{% endif %}
+ <a class="btn" href="/">На головну</a></p>
+{% endblock body %}
