@@ -28,12 +28,34 @@ Every commit runs the hooks in `.pre-commit-config.yaml`: no direct commit or pu
 
 Dependencies live in `pyproject.toml` and are locked in `uv.lock`: add one with `uv add <pkg>` (dev tools with `uv add --dev <pkg>`). The hook re-exports `requirements.txt` for Vercel; never edit it by hand.
 
+## Space, backups and history
+
+The database plan is small, so the space has its own tools. `DATABASE_URL` selects the database for each.
+
+```bash
+uv run python -m collector.storage                 # size, biggest tables, growth per day, days left
+uv run python -m collector.backup dump DIR         # every table as gzip CSV plus a manifest with checksums
+uv run python -m collector.backup verify DIR       # the files still match the manifest
+uv run python -m collector.backup restore DIR --url URL   # into an empty database; compares every table
+uv run python -m collector.retention               # what could be removed (changes nothing)
+uv run python -m collector.retention --apply --backup DIR # remove it, only if DIR holds exactly those rows
+```
+
+Retention removes only what can be recomputed or repeats itself: skill rows of dictionary versions older than the last two
+(totals are kept), match runs older than the last three, and all but the last metric observation of a day after 30 days.
+Raw texts and listings stay. A backup holds full vacancy texts: keep it private. The limit is read from `DB_SIZE_LIMIT_MB`
+(default 512; check your plan's number). The collect run and `health` fail when the database is at 85% of it.
+
+After collection `python -m corpus_ui.snapshot` stores the prepared corpus, so the site does not rebuild it on a cold start.
+
 ## Deploy (Vercel)
 
 Import the repository with the Flask preset and the repository root as the root directory. Set one environment variable,
-`DATABASE_URL` (the Postgres URL, marked Sensitive), for Production and Preview.
+`DATABASE_URL` (the Postgres URL, marked Sensitive), for Production and Preview. Use a login that can only read: run
+`scripts/readonly_role.sql` once as the database owner and put that role's URL into Vercel; the collector keeps the owner's.
+`vercel.json` runs the function in Frankfurt (`fra1`), next to a Neon database in that region; change both together.
 
-The site is public and needs no login. It only reads the database, and it does not republish vacancy descriptions: there the
+The site is public and needs no login. It has no route that changes data, it only reads the database, and it does not republish vacancy descriptions: there the
 raw-version export has ids, hashes and times only and the skills export has no context column (run the app locally with your
 own `DATABASE_URL` for both). Vacancy and skill pages still show a short context snippet (about 100 characters) next to a
 found skill.

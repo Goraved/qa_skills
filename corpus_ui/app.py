@@ -192,6 +192,7 @@ def common():
         "presets": presets(),
         "custom_period": _custom_period(),
         "dou_reports": DOU_SALARY_REPORTS,
+        "page_help": guide.HELP.get(request.endpoint),
     }
 
 

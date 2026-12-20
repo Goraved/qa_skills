@@ -901,3 +901,14 @@ def test_the_site_only_needs_to_read(conn, tmp_path, monkeypatch):
         conn.execute(f"drop owned by {role}")
         conn.execute(f"drop role {role}")
         conn.commit()
+
+
+def test_every_analysis_page_says_how_to_read_it(conn, tmp_path, monkeypatch):
+    from corpus_ui import guide
+
+    client = _client(conn, tmp_path, monkeypatch)
+    for name, items in guide.HELP.items():
+        page = client.get(f"/{name}").get_data(as_text=True)
+        assert page.count("Як це читати") == 1 and items[0][0] in page, name
+    page = client.get("/compare?scope=all").get_data(as_text=True)
+    assert page.count("Як це читати") == 1  # its own block, not two

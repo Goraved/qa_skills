@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% from "_m.html" import how %}
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -51,6 +52,7 @@
  </form>
  {% endblock filters %}
  {% block body %}{% endblock body %}
+ {% if page_help %}{{ how(page_help) }}{% endif %}
 </main>
 </div>
 <dialog class="drawer" id="drawer" aria-label="Подробиці">
