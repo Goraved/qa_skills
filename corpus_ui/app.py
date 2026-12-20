@@ -522,8 +522,12 @@ def _label():
     return f"{request.args.get('from') or 'start'}_{request.args.get('to') or 'now'}"
 
 
+def _excel():
+    return request.args.get("excel") == "1"
+
+
 def _csv(name, cols, rows):
-    return _file(export.to_csv(cols, rows), "text/csv", f"qa_skills_{name}_{_label()}.csv")
+    return _file(export.to_csv(cols, rows, _excel()), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
 
 def _meta(c, f):
@@ -553,7 +557,8 @@ def export_page():
     return render_template(
         "export.html",
         datasets=export.datasets(),
-        tables=list(export.TABLES),
+        tables=export.TABLE_ABOUT,
+        excel=_excel(),
         counts=counts,
         sources=export.SOURCES,
         chosen=f["sources"],
@@ -564,13 +569,13 @@ def export_page():
 def export_csv(name):
     if name not in export.DATASETS:
         abort(404)
-    f, c, conn = filters(), corpus(), connect()
+    f, c, conn, excel = filters(), corpus(), connect(), _excel()
 
     def rows():
         cols, data_rows = export.dataset(
             conn, name, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), stream=True
         )
-        return export.csv_chunks(cols, data_rows)
+        return export.csv_chunks(cols, data_rows, excel=excel)
 
     return _file(_streamed(rows, conn), "text/csv", f"qa_skills_{name}_{_label()}.csv")
 
@@ -588,7 +593,8 @@ def export_zip():
 def table_csv(name):
     if name not in export.TABLES:
         abort(404)
-    _c, _f, rows = scoped()
+    _c, f, rows = scoped()
+    rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
     return _csv(name, *export.TABLES[name](rows))
 
 

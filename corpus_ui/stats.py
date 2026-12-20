@@ -753,3 +753,51 @@ def match(rows, have) -> list[dict]:
 def match_score(known, need) -> float:
     """Share of a listing's skills that are known, damped so a text naming two skills cannot top one naming ten."""
     return known / (need + 4)
+
+
+# ---------------------------------------------------------------- flat shapes for spreadsheets and BI tools
+def vacancies(rows) -> list[dict]:
+    """One row per vacancy (duplicate group), its listings merged."""
+    out = []
+    for gid, g in by_group(rows).items():
+        g = sorted(g, key=lambda r: _utc(r["first_seen"]))
+        first = lambda key, g=g: next((r[key] for r in g if r[key] not in (None, "", "?")), None)
+        salary = first("salary") or (None, None)
+        out.append(
+            {
+                "group_id": gid,
+                "title": g[0]["title"],
+                "company": first("company"),
+                "levels": sorted({lv for r in g for lv in r["levels"]}),
+                "place": first("place"),
+                "remote": any(r["remote"] for r in g),
+                "salary": salary,
+                "sources": sorted({r["source"] for r in g}),
+                "listings": len(g),
+                "first_seen": g[0]["first_seen"],
+                "last_seen": max((r["last_seen"] for r in g), key=_utc),
+                "views": first("views"),
+                "applications": first("applications"),
+                "skills": sorted({n for r in g for n in r["skills"]}),
+            }
+        )
+    return out
+
+
+def skill_trend(rows) -> list[tuple]:
+    """(day, skill, vacancies mentioning it, vacancies active that day, percent) for every day of the data."""
+    days = timeline(rows)["days"]
+    spans = [
+        (
+            min(_utc(r["first_seen"]) for r in g).date().isoformat(),
+            max(_utc(r["last_seen"]) for r in g).date().isoformat(),
+            {n for r in g for n in r["skills"]},
+        )
+        for g in by_group(rows).values()
+    ]
+    out = []
+    for day in days:
+        active = [skills for first, last, skills in spans if first <= day <= last]
+        counts = Counter(n for skills in active for n in skills)
+        out += [(day, name, n, len(active), pct(n, len(active))) for name, n in sorted(counts.items())]
+    return out

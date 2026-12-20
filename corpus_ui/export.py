@@ -34,8 +34,10 @@ def parse_period(frm: str | None, to: str | None):
     return start, end
 
 
-def cell(value):
+def cell(value, comma=False):
     """One CSV cell. Text starting with = + - @ gets a leading apostrophe so a spreadsheet does not run it as a formula."""
+    if comma and isinstance(value, float):
+        return str(value).replace(".", ",")
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -51,14 +53,16 @@ def cell(value):
     return value
 
 
-def csv_chunks(columns, rows, size=65536):
-    """The CSV as byte chunks of about `size` characters, so a large export never sits in memory whole."""
+def csv_chunks(columns, rows, size=65536, excel=False):
+    """The CSV as byte chunks of about `size` characters, so a large export never sits in memory whole.
+
+    `excel` is for a spreadsheet set to a Ukrainian locale: semicolons between cells, commas in decimals."""
     out = io.StringIO()
     out.write("﻿")  # BOM: spreadsheets otherwise read UTF-8 Ukrainian text as Latin-1
-    w = csv.writer(out)
+    w = csv.writer(out, delimiter=";" if excel else ",")
     w.writerow(columns)
     for row in rows:
-        w.writerow([cell(v) for v in row])
+        w.writerow([cell(v, excel) for v in row])
         if out.tell() >= size:
             yield out.getvalue().encode("utf-8")
             out.seek(0)
@@ -66,8 +70,8 @@ def csv_chunks(columns, rows, size=65536):
     yield out.getvalue().encode("utf-8")
 
 
-def to_csv(columns, rows) -> bytes:
-    return b"".join(csv_chunks(columns, rows))
+def to_csv(columns, rows, excel=False) -> bytes:
+    return b"".join(csv_chunks(columns, rows, excel=excel))
 
 
 def _sql(conn, query, start, end, sources, stream=False):
@@ -135,9 +139,12 @@ def listings(conn, rows, start, end, sources):
 
 
 _SKILLS_SQL = (
-    "select l.source, l.external_id, l.title, l.first_seen_at, l.last_seen_at, s.name as skill, s.category, v.section, "
+    "select l.source, l.external_id, g.group_id, l.title, l.first_seen_at, l.last_seen_at, s.name as skill, "
+    "s.category, v.section, "
     "v.mentions, v.evidence, v.dict_version from vacancy_skills v join skills s using (skill_id) "
     "join listings l on l.source = v.source and l.external_id = v.external_id and l.current_hash = v.content_hash "
+    "left join vacancy_match_groups g on g.source = l.source and g.external_id = l.external_id "
+    "and g.match_run_id = (select match_run_id from vacancy_match_latest) "
     f"where v.dict_version = {_LATEST_DICT} and {_ACTIVE} order by l.source, l.external_id, s.name, v.section"
 )
 _SKILLS_PUBLIC_SQL = _SKILLS_SQL.replace("v.mentions, v.evidence, ", "v.mentions, ")
@@ -248,7 +255,10 @@ COLUMN_NAMES = {
         "analysed",
     ],
     "skills": [
-        *_LISTING_KEY,
+        "source",
+        "external_id",
+        "group_id",
+        "title",
         "first_seen_at",
         "last_seen_at",
         "skill",
@@ -450,7 +460,77 @@ def _insights_table(rows):
     )
 
 
+def _vacancies_table(rows):
+    names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
+    cols = [
+        "group_id",
+        "title",
+        "company",
+        "levels",
+        "place",
+        "remote",
+        "salary_usd_min",
+        "salary_usd_max",
+        "sources",
+        "listings",
+        "first_seen",
+        "last_seen",
+        "views",
+        "applications",
+        "skill_count",
+        "skills",
+    ]
+    return cols, [
+        (
+            v["group_id"],
+            v["title"],
+            v["company"],
+            [names[x] for x in v["levels"]],
+            v["place"],
+            v["remote"],
+            *v["salary"],
+            v["sources"],
+            v["listings"],
+            v["first_seen"],
+            v["last_seen"],
+            v["views"],
+            v["applications"],
+            len(v["skills"]),
+            v["skills"],
+        )
+        for v in stats.vacancies(rows)
+    ]
+
+
+def _timeline_table(rows):
+    t = stats.timeline(rows)
+    return ["day", "new_listings", "active_listings"], list(zip(t["days"], t["first"], t["active"], strict=True))
+
+
+def _skill_trend_table(rows):
+    return ["day", "skill", "groups", "active_groups", "pct_of_groups"], stats.skill_trend(rows)
+
+
+TABLE_ABOUT = {
+    "vacancies": "Один рядок на вакансію без дублів: компанія, рівні, місто, зарплата, навички. Найзручніше для зведених таблиць.",
+    "skill_trend": "День × навичка: у скількох активних вакансіях вона була. Для графіків динаміки.",
+    "timeline": "Нові та активні оголошення за днями.",
+    "insights": "Висновки з головної сторінки з чисельником і знаменником.",
+    "skills": "Навички та частка вакансій, із розбивкою за сайтами.",
+    "levels": "Навичка × рівень.",
+    "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
+    "skill_pairs": "Найчастіші пари навичок.",
+    "ai_levels": "Згадки AI за рівнями.",
+    "companies": "Компанії, кількість вакансій і головні навички.",
+    "competition": "Перегляди й відгуки Djinni за зрізами.",
+    "market": "Рівні, ролі, компанії та поля Djinni.",
+    "quality": "Повнота даних за джерелами.",
+}
+
 TABLES = {
+    "vacancies": _vacancies_table,
+    "skill_trend": _skill_trend_table,
+    "timeline": _timeline_table,
     "insights": _insights_table,
     "skills": _skills_table,
     "levels": _levels_table,

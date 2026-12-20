@@ -12,9 +12,10 @@
 <h2>Чого ці дані не кажуть</h2>
 <ul>{% for x in limits %}<li>{{ x }}</li>{% endfor %}</ul>
 <h2>Дані в таблицях і BI</h2>
+<p>Для зведених таблиць беріть <a href="/table/vacancies.csv">vacancies.csv</a> (рядок на вакансію), для динаміки — <a href="/table/skill_trend.csv">skill_trend.csv</a>, для власних розрізів — listings.csv і skills.csv, з’єднані за source та external_id.</p>
 <p>Кожен CSV має сталу адресу, тож таблиця може оновлюватися сама. У Google Sheets:</p>
 <pre class="code" tabindex="0"><code>=IMPORTDATA("{{ root }}table/skills.csv")</code></pre>
-<p>В Excel або Power BI: «Дані» → «З Інтернету» й та сама адреса. Період і вибірка задаються в адресі: <code>?from=2026-12-01&amp;to=2026-12-31&amp;scope=all</code>.</p>
+<p>В Excel або Power BI: «Дані» → «З Інтернету» й та сама адреса. Період і вибірка задаються в адресі: <code>?from=2026-12-01&amp;to=2026-12-31&amp;scope=all</code>. Якщо відкриваєте файл подвійним кліком в Excel з українськими налаштуваннями, додайте <code>excel=1</code>.</p>
 <h2>Приклади SQL</h2>
 <p>Завантажте <a href="/export/listings.csv">listings.csv</a> та <a href="/export/skills.csv">skills.csv</a>, а далі в DuckDB:</p>
 <pre class="code" tabindex="0"><code>create table listings as from 'listings.csv';

@@ -350,9 +350,9 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
     assert header[:3] == ["source", "external_id", "url"] and first[0] == "dou"
     skill_rows = get("skills", everything)
     assert (
-        skill_rows[0][5:8] == ["skill", "category", "section"]
+        skill_rows[0][6:9] == ["skill", "category", "section"]
         and len(skill_rows) == 1 + 4
-        and skill_rows[1][5] == "word5"
+        and skill_rows[1][6] == "word5"
     )
     raw = get("raw_items", everything)
     assert len(raw) == 5 and raw[1][-1].startswith("<item>")
@@ -958,3 +958,33 @@ def test_vacancies_filter_by_level_and_remote_and_show_what_is_missing(conn, tmp
 def test_platform_dummy_postings_are_recognised():
     assert data.DUMMY_TITLE.search("Junior for test3") and data.DUMMY_TITLE.search("Senior for test2")
     assert not data.DUMMY_TITLE.search("Engineer for testing") and not data.DUMMY_TITLE.search("QA for test automation")
+
+
+def test_flat_vacancies_and_trend_for_bi():
+    sk = _skilled("Python")
+    later = NOW.replace(day=20)
+    rows = [
+        row("dou", "1", "g1", company="?", place=None, levels=[3], skills=sk),
+        row("djinni", "2", "g1", company="Acme", place="Київ", remote=True, salary=(1000, 2000), last_seen=later),
+        row("dou", "3", "g2", first_seen=later, last_seen=later, skills=_skilled("Java")),
+    ]
+    first, _second = stats.vacancies(rows)
+    assert (first["company"], first["place"], first["remote"], first["listings"]) == ("Acme", "Київ", True, 2)
+    assert first["salary"] == (1000, 2000) and first["sources"] == ["djinni", "dou"] and first["skills"] == ["Python"]
+    assert stats.skill_trend(rows) == [
+        ("2026-12-19", "Python", 1, 1, 100.0),
+        ("2026-12-20", "Java", 1, 2, 50.0),
+        ("2026-12-20", "Python", 1, 2, 50.0),
+    ]
+
+
+def test_excel_variant_and_source_filter_of_table_downloads(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch, extra_rows=[row("djinni", "950", "z", title="Only djinni")])
+    plain = client.get("/table/vacancies.csv?scope=all").data.decode("utf-8-sig")
+    assert plain.startswith("group_id,title,") and "Only djinni" in plain
+    assert "Only djinni" not in client.get("/table/vacancies.csv?scope=all&source=dou").data.decode("utf-8-sig")
+    excel = client.get("/table/quality.csv?scope=all&excel=1").data.decode("utf-8-sig")
+    assert excel.startswith("source;listings;") and ";100,0;" in excel
+    skills_csv = client.get("/export/skills.csv?scope=all&excel=1").data.decode("utf-8-sig")
+    assert skills_csv.startswith("source;external_id;group_id;title;")
+    assert "&excel=1" in client.get("/export?excel=1").get_data(as_text=True).replace("&amp;", "&")
