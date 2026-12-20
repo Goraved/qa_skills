@@ -13,7 +13,7 @@ import os
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 
-from corpus_ui import stats
+from corpus_ui import guide, stats
 
 SOURCES = ("dou", "djinni", "robota")
 _cursor_ids = itertools.count()
@@ -91,35 +91,7 @@ def _drain(cur):
 
 
 def listings(conn, rows, start, end, sources):
-    cols = [
-        "source",
-        "external_id",
-        "url",
-        "title",
-        "company",
-        "group_id",
-        "first_seen_at",
-        "last_seen_at",
-        "published_at",
-        "source_date_raw",
-        "levels",
-        "roles",
-        "salary_usd_min",
-        "salary_usd_max",
-        "work_format",
-        "domain",
-        "experience",
-        "english",
-        "views",
-        "applications",
-        "applications_window_days",
-        "salary_level",
-        "skill_count",
-        "skills",
-        "qa_like",
-        "text_source",
-        "analysed",
-    ]
+    cols = COLUMN_NAMES["listings"]
     names = {0: "trainee", 1: "junior", 2: "middle", 3: "senior", 4: "lead"}
     out = []
     for r in stats.filter_period(rows, start, end):
@@ -236,6 +208,90 @@ DATASETS = {
         "Кожен запит до джерела: статус, кількість записів, чи досягнуто ліміт, покриття. Для оцінки повноти даних за період.",
         _RUNS_SQL,
     ),
+}
+
+
+# the columns of each raw dataset, for the data dictionary on the guide page (no database needed to show it)
+_LISTING_KEY = ["source", "external_id", "title"]
+COLUMN_NAMES = {
+    "listings": [
+        "source",
+        "external_id",
+        "url",
+        "title",
+        "company",
+        "group_id",
+        "first_seen_at",
+        "last_seen_at",
+        "published_at",
+        "source_date_raw",
+        "levels",
+        "roles",
+        "salary_usd_min",
+        "salary_usd_max",
+        "work_format",
+        "domain",
+        "experience",
+        "english",
+        "views",
+        "applications",
+        "applications_window_days",
+        "salary_level",
+        "skill_count",
+        "skills",
+        "qa_like",
+        "text_source",
+        "analysed",
+    ],
+    "skills": [
+        *_LISTING_KEY,
+        "first_seen_at",
+        "last_seen_at",
+        "skill",
+        "category",
+        "section",
+        "mentions",
+        "evidence",
+        "dict_version",
+    ],
+    "raw_items": [
+        *_LISTING_KEY,
+        "fetched_at",
+        "run_id",
+        "query_id",
+        "content_hash",
+        "raw_payload_hash",
+        "redaction_version",
+        "redaction_count",
+        "payload",
+    ],
+    "observations": [
+        *_LISTING_KEY,
+        "observed_at",
+        "run_id",
+        "query_id",
+        "views_raw",
+        "views",
+        "applications_raw",
+        "applications",
+        "applications_window_days",
+        "salary_level",
+        "source_updated_raw",
+        "payload",
+    ],
+    "groups": ["match_run_id", "group_id", "source", "external_id", "title", "first_seen_at", "last_seen_at"],
+    "query_runs": [
+        "run_id",
+        "query_id",
+        "source",
+        "requested_at",
+        "http_status",
+        "response_count",
+        "source_limit",
+        "is_saturated",
+        "coverage_status",
+        "error",
+    ],
 }
 
 
@@ -459,6 +515,7 @@ def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
             cols, rows = build(scoped)
             counts[f"analytics/{name}.csv"] = len(rows)
             z.writestr(f"analytics/{name}.csv", to_csv(cols, rows))
+        z.writestr("data_dictionary.csv", to_csv(["column", "meaning"], guide.COLUMNS.items()))
         z.writestr("README.txt", readme(meta, counts))
     yield sink.drain()
 
@@ -473,6 +530,7 @@ def readme(meta, counts):
         "",
         "raw/ — сирі набори з бази (оголошення, навички з доказами, тексти, метрики, групи дедуплікації, покриття збору).",
         "analytics/ — таблиці зі сторінок сайту за той самий період і вибірку.",
+        "data_dictionary.csv — що означає кожне поле.",
         "",
         "Примітки:",
         "- Оголошення «в періоді» — активні: вперше побачені до кінця періоду й востаннє після його початку.",

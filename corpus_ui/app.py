@@ -12,7 +12,7 @@ import psycopg
 from flask import Flask, Response, abort, render_template, request, send_from_directory
 
 from collector import db
-from corpus_ui import export, report, snapshot, stats
+from corpus_ui import export, guide, report, snapshot, stats
 
 ROOT = Path(__file__).resolve().parent.parent
 # Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
@@ -402,6 +402,27 @@ def salaries():
     _c, _f, rows = scoped()
     lv = [{"name": "$" * x["name"], "n": x["n"], "pct": x["pct"]} for x in stats.salary_levels(rows)]
     return render_template("salaries.html", m=stats.market(rows), levels=lv)
+
+
+def data_dictionary():
+    """(title, file name, [(column, meaning)]) of every dataset. The column lists are kept in step by a test."""
+    return [
+        (export.DATASETS[name][0], name, [(c, guide.describe(c)) for c in columns])
+        for name, columns in export.COLUMN_NAMES.items()
+    ]
+
+
+@app.route("/guide")
+def guide_page():
+    return render_template(
+        "guide.html",
+        questions=guide.QUESTIONS,
+        terms=guide.TERMS,
+        limits=guide.LIMITS,
+        examples=guide.SQL_EXAMPLES,
+        dictionary=data_dictionary(),
+        root=request.url_root,
+    )
 
 
 @app.route("/quality")

@@ -1,10 +1,16 @@
+import csv
+import io
 import os
+import sqlite3
 import time
+import zipfile
 from datetime import datetime
+from pathlib import Path
 
+import psycopg
 import pytest
 
-from collector import dedup
+from collector import db, dedup
 from corpus_ui import data, stats
 from tests.collector.test_dedup import stored
 from tests.collector.test_skills import small_dictionary
@@ -270,8 +276,6 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ CSV export
-import csv
-import io
 
 from corpus_ui import export
 
@@ -367,7 +371,6 @@ def test_csv_routes_filter_by_period_source_and_validate(conn, tmp_path, monkeyp
 # ------------------------------------------------------------------ period, insights, design tokens, new routes
 import re
 from datetime import UTC, timedelta
-from pathlib import Path
 
 D = datetime(2026, 12, 19, 12, 0)
 
@@ -815,3 +818,86 @@ def test_compare_and_company_pages(conn, tmp_path, monkeypatch):
     # the bar must not repeat by/v as hidden fields, or changing a select would be overruled by the old value
     assert 'type="hidden" name="by"' not in client.get("/compare?by=level&v=Senior").get_data(as_text=True)
     assert "by=level&v=Senior" in client.get("/compare?by=level&v=Senior").get_data(as_text=True).replace("&amp;", "&")
+
+
+def test_dictionary_covers_every_column_of_every_csv(conn, tmp_path, monkeypatch):
+    from corpus_ui import export, guide
+
+    client = _client(conn, tmp_path, monkeypatch)
+    rows = data.load(conn)["rows"]
+    for name in export.DATASETS:
+        columns, _rows = export.dataset(conn, name, rows, None, None, None)
+        assert list(columns) == export.COLUMN_NAMES[name], name
+    for name, build in export.TABLES.items():
+        columns, _rows = build(rows)
+        assert [c for c in columns if not guide.describe(c)] == [], name
+    for columns in export.COLUMN_NAMES.values():
+        assert all(guide.describe(c) for c in columns)
+    page = client.get("/guide").get_data(as_text=True)
+    assert "applications_window_days" in page and 'IMPORTDATA("http://localhost/table/skills.csv' in page
+    with zipfile.ZipFile(io.BytesIO(client.get("/export/all.zip").data)) as z:
+        assert "data_dictionary.csv" in z.namelist()
+
+
+def test_sql_examples_from_the_guide_run_on_the_exported_files(conn, tmp_path, monkeypatch):
+    from corpus_ui import app as ui
+    from corpus_ui import guide
+
+    client = _client(conn, tmp_path, monkeypatch)
+    for r in ui._cache["value"]["rows"]:
+        r["qa_like"] = True  # the fixture's texts name no testing skill, so none would be in the default scope
+    base = sqlite3.connect(":memory:")
+    for name in ("listings", "skills"):
+        header, *rows = list(csv.reader(io.StringIO(client.get(f"/export/{name}.csv").data.decode("utf-8-sig"))))
+        base.execute(f"create table {name} ({', '.join(header)})")
+        base.executemany(f"insert into {name} values ({','.join('?' * len(header))})", rows)
+    results = [base.execute(sql).fetchall() for _title, sql in guide.SQL_EXAMPLES]
+    assert results[0] and results[3]
+
+
+def test_the_site_only_needs_to_read(conn, tmp_path, monkeypatch):
+    """Every page and download works under scripts/readonly_role.sql, and the app has no route that changes data."""
+    import secrets
+
+    from corpus_ui import app as ui
+
+    assert all(rule.methods <= {"GET", "HEAD", "OPTIONS"} for rule in ui.app.url_map.iter_rules())
+    client = _client(conn, tmp_path, monkeypatch)
+    path = conn.execute("show search_path").fetchone()[0].split(",")[0].strip()
+    role = f"ro_{secrets.token_hex(4)}"
+    script = (Path(__file__).parents[2] / "scripts" / "readonly_role.sql").read_text()
+    conn.execute(script.replace("qa_skills_ro", role).replace("schema public", f"schema {path}"))
+    conn.commit()
+    url = os.environ["TEST_DATABASE_URL"]
+    reader = lambda: db.connect(
+        url, options=f"-c search_path={path} -c role={role} -c default_transaction_read_only=on"
+    )
+    monkeypatch.setattr(ui, "connect", reader)
+    monkeypatch.setattr(ui, "_cache", {"at": 0.0, "value": None})  # the first request must load through this role
+    try:
+        for page in (
+            "/",
+            "/skills",
+            "/levels",
+            "/companies",
+            "/compare",
+            "/quality",
+            "/vacancies",
+            "/guide",
+            "/export?from=2026-01-01",
+            "/export/all.zip",
+            "/export/raw_items.csv",
+            "/report.pdf",
+        ):
+            response = client.get(page)
+            assert response.status_code == 200 and response.data, page
+        with reader() as ro, pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+            ro.execute("delete from listings")
+        writable = f"-c search_path={path} -c role={role}"  # even without the read-only default there is no right
+        with db.connect(url, options=writable) as ro, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            ro.execute("delete from listings")
+    finally:
+        conn.rollback()
+        conn.execute(f"drop owned by {role}")
+        conn.execute(f"drop role {role}")
+        conn.commit()

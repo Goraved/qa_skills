@@ -164,6 +164,10 @@ td.heat{background:color-mix(in srgb,var(--acc) calc(var(--v,0)*.4%),var(--surfa
 .vlist{list-style:none;padding:0;margin:0 0 var(--s4)}
 .vlist li{padding:var(--s2) 0;border-bottom:1px solid var(--line)}
 .bar select{max-width:min(18rem,100%)}
+.terms{display:grid;grid-template-columns:minmax(8rem,14rem) minmax(0,60ch);gap:var(--s2) var(--s4)}
+.terms dt{font-weight:600}.terms dd{margin:0}
+@media (max-width:40rem){.terms{grid-template-columns:minmax(0,1fr)}.terms dd{margin:0 0 var(--s3)}}
+pre.code{background:var(--raised);border:1px solid var(--line);border-radius:var(--r);padding:var(--s3) var(--s4);overflow-x:auto;font-size:.875rem;max-width:100%}
 /* ---------- bars: HTML so they reflow, are selectable and readable by screen readers ---------- */
 .bars{list-style:none;margin:var(--s2) 0 0;padding:0}
 .bars li{display:grid;grid-template-columns:minmax(7rem,12rem) minmax(4rem,1fr) 4.5rem;grid-template-areas:"lbl trk val";gap:var(--s1) var(--s3);align-items:center;padding:var(--s1) 0;min-height:32px}
