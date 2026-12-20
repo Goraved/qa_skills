@@ -2,7 +2,7 @@
 
 import re
 
-from collector import dedup
+from collector import dedup, storage
 
 QA_TITLE = re.compile(r"\bqa\b|\baqa\b|\bqc\b|sdet|quality|test|тест|якост|перевір", re.IGNORECASE)
 # titles that are clearly about software testing; enough on their own when the text is only a 250-char snippet
@@ -107,6 +107,7 @@ def load(conn) -> dict:
     return {
         "rows": rows,
         "coverage": coverage,
+        "storage": storage.status(conn),
         "match": conn.execute(
             "select match_run_id, algorithm_version, created_at, listing_count, group_count from vacancy_match_latest"
         ).fetchone(),

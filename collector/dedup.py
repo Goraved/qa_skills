@@ -310,22 +310,45 @@ def build(facts: list[Facts], different: set, same: set):
     return members, decisions, blocked
 
 
+def _unchanged(cur, members, decisions) -> int | None:
+    """Id of the latest run when it already says exactly this: a repeat would only take space."""
+    cur.execute("select match_run_id, algorithm_version, params from vacancy_match_latest")
+    last = cur.fetchone()
+    if not last or last[1:] != (VERSION, PARAMS):
+        return None
+    cur.execute("select source, external_id, group_id from vacancy_match_groups where match_run_id = %s", (last[0],))
+    stored_groups = {(s, e): g for s, e, g in cur.fetchall()}
+    if stored_groups != {k: gid for gid, root in enumerate(sorted(members), 1) for k in members[root]}:
+        return None
+    cur.execute(
+        "select a_source, a_external_id, b_source, b_external_id, link_type, decision, reason, scores "
+        "from vacancy_match_decisions where match_run_id = %s",
+        (last[0],),
+    )
+    stored_pairs = {((r[0], r[1]), (r[2], r[3])): tuple(r[4:]) for r in cur.fetchall()}
+    computed = {(tuple(a), tuple(b)): (link, dec, reason, sc) for a, b, link, dec, reason, sc in decisions}
+    return last[0] if stored_pairs == computed else None
+
+
 def save(conn, facts, members, decisions) -> int:
+    """Append the partition as a new run, unless it repeats the latest one; -> the id that describes it."""
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute(
-            "insert into vacancy_match_runs(algorithm_version, params, listing_count, group_count) "
-            "values (%s,%s,%s,%s) returning match_run_id",
-            (VERSION, Jsonb(PARAMS), len(facts), len(members)),
-        )
-        run_id = cur.fetchone()[0]
-        rows = [(run_id, gid, s, e) for gid, root in enumerate(sorted(members), 1) for s, e in sorted(members[root])]
-        cur.executemany(
-            "insert into vacancy_match_groups(match_run_id, group_id, source, external_id) values (%s,%s,%s,%s)", rows
-        )
-        cur.executemany(
-            "insert into vacancy_match_decisions values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            [(run_id, *a, *b, link, dec, reason, Jsonb(sc)) for a, b, link, dec, reason, sc in decisions],
-        )
+        run_id = _unchanged(cur, members, decisions)
+        if run_id is None:
+            cur.execute(
+                "insert into vacancy_match_runs(algorithm_version, params, listing_count, group_count) "
+                "values (%s,%s,%s,%s) returning match_run_id",
+                (VERSION, Jsonb(PARAMS), len(facts), len(members)),
+            )
+            run_id = cur.fetchone()[0]
+            cur.executemany(
+                "insert into vacancy_match_groups(match_run_id, group_id, source, external_id) values (%s,%s,%s,%s)",
+                [(run_id, gid, s, e) for gid, root in enumerate(sorted(members), 1) for s, e in sorted(members[root])],
+            )
+            cur.executemany(
+                "insert into vacancy_match_decisions values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                [(run_id, *a, *b, link, dec, reason, Jsonb(sc)) for a, b, link, dec, reason, sc in decisions],
+            )
     conn.commit()  # the block above is only a savepoint when an earlier read already opened a transaction
     return run_id
 

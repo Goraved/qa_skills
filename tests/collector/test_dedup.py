@@ -131,10 +131,13 @@ def test_run_is_a_full_append_only_partition_with_evidence(conn):
     facts = dedup.load_facts(conn)
     members, decisions, _ = build(facts, set(), set())
     first = dedup.save(conn, facts, members, decisions)
-    second = dedup.save(conn, facts, members, decisions)
+    assert dedup.save(conn, facts, members, decisions) == first  # an identical result takes no space
+    second = dedup.save(conn, facts, members, decisions[:-1])
     assert second > first
+    dedup.save(conn, facts, members, decisions[:-1])
     conn.rollback()  # whatever was not committed would vanish here
     assert conn.execute("select count(*) from vacancy_match_groups").fetchone()[0] == 8
+    assert conn.execute("select count(*) from vacancy_match_runs").fetchone()[0] == 2
     for run in (first, second):  # every listing is in exactly one group, in every run
         assert conn.execute(
             "select count(*), count(distinct group_id) from vacancy_match_groups where match_run_id = %s", (run,)

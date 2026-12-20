@@ -66,6 +66,16 @@ def _ordered(table, columns):
     )
 
 
+def manifest(out: Path) -> dict:
+    return json.loads((out / MANIFEST).read_text(encoding="utf-8"))
+
+
+def checksum(conn, table, columns) -> tuple[int, str]:
+    """(rows, sha256) of a table as it is now, comparable with its entry in a manifest."""
+    _canonical(conn)
+    return _copy_out(conn, table, columns, lambda _b: None)
+
+
 def _copy_out(conn, table, columns, write) -> tuple[int, str]:
     """Stream one table as CSV into `write`; -> (rows, sha256 of the uncompressed bytes)."""
     digest = hashlib.sha256()
@@ -124,8 +134,9 @@ def restore(conn, out: Path) -> list[str]:
     problems = verify(out)
     if problems:
         return problems
-    manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
-    db.migrate(conn)
+    archive = manifest(out)
+    # load into the schema the archive was taken from, then apply the newer migrations to the data
+    db.migrate(conn, only=archive["migrations"])
     _canonical(conn)
     order = tables(conn)
     busy = [t for t in order if conn.execute(sql.SQL("select 1 from {} limit 1").format(sql.Identifier(t))).fetchone()]
@@ -133,7 +144,7 @@ def restore(conn, out: Path) -> list[str]:
         conn.rollback()
         return [f"target is not empty: {', '.join(busy)}"]
     for table in order:
-        meta = manifest["tables"].get(table)
+        meta = archive["tables"].get(table)
         if not meta:
             continue
         columns = sql.SQL(", ").join(map(sql.Identifier, meta["columns"]))
@@ -150,15 +161,16 @@ def restore(conn, out: Path) -> list[str]:
                 "select setval(pg_get_serial_sequence({t}, {c}), coalesce(max({col}), 0) + 1, false) from {tbl}"
             ).format(t=sql.Literal(table), c=sql.Literal(column), col=sql.Identifier(column), tbl=sql.Identifier(table))
         )
-    for table, meta in manifest["tables"].items():
+    for table, meta in archive["tables"].items():
         rows, sha = _copy_out(conn, table, meta["columns"], lambda _b: None)
         if (rows, sha) != (meta["rows"], meta["sha256"]):
             problems.append(f"{table}: restored {rows} rows, expected {meta['rows']}")
     if problems:
         conn.rollback()
-    else:
-        conn.commit()
-    return problems
+        return problems
+    conn.commit()
+    db.migrate(conn)
+    return []
 
 
 def main(argv=None) -> int:

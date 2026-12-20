@@ -5,7 +5,7 @@ import os
 import sys
 from collections import Counter, defaultdict, deque
 
-from collector import config, db, details
+from collector import config, db, details, storage
 from collector.feeds import FeedError
 from collector.http import Fetcher, RateLimited
 from collector.lists import fetch_query
@@ -115,7 +115,13 @@ def main(argv=None) -> int:
         t = sink.totals
         db.finish_run(conn, run_id, ok, t["seen"], t["new"], t["changed"], error)
     print(f"run {run_id}: seen={t['seen']} new={t['new']} changed={t['changed']} ok={ok}")
-    return 0 if ok else 1
+    storage.record(conn)
+    space = storage.status(conn)
+    print(
+        f"storage: {space['level']}, {storage.mb(space['bytes'])} of {storage.mb(space['limit'])} ({space['share']}%)"
+    )
+    # running out of space must turn the run red before writes start failing
+    return 0 if ok and space["level"] != "critical" else 1
 
 
 if __name__ == "__main__":

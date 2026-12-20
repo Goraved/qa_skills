@@ -363,7 +363,7 @@ def salaries():
 @app.route("/quality")
 def quality():
     c, _f, rows = scoped()
-    return render_template("quality.html", q=stats.quality(rows, c["coverage"]))
+    return render_template("quality.html", q=stats.quality(rows, c["coverage"]), space=c.get("storage"))
 
 
 @app.route("/vacancies")
