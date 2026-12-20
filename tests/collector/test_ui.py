@@ -984,3 +984,10 @@ def test_page_numbers_are_not_shadowed_by_the_menu(conn, tmp_path, monkeypatch):
         page = client.get(path).get_data(as_text=True)
         assert "&#39;Огляд&#39;" not in page and "('Огляд'" not in page, path
     assert "3 вакансій без дублів" in client.get("/vacancies?scope=all").get_data(as_text=True)
+
+
+def test_every_file_the_stylesheet_points_to_exists():
+    """A missing font file would only show as a silent fall back to the system font."""
+    static = Path("public/static")
+    urls = re.findall(r"url\(([^)#]+)\)", (static / "ui.css").read_text(encoding="utf-8"))
+    assert len(urls) == 6 and all((static / u).read_bytes()[:4] == b"wOF2" for u in urls), urls
