@@ -168,7 +168,6 @@ td.heat{background:color-mix(in srgb,var(--acc) calc(var(--v,0)*.4%),var(--surfa
 .terms dt{font-weight:600}.terms dd{margin:0}
 @media (max-width:40rem){.terms{grid-template-columns:minmax(0,1fr)}.terms dd{margin:0 0 var(--s3)}}
 pre.code{background:var(--raised);border:1px solid var(--line);border-radius:var(--r);padding:var(--s3) var(--s4);overflow-x:auto;font-size:.875rem;max-width:100%}
-.picker{margin:0 0 var(--s4)}
 .asked{margin:0 0 var(--s4)}
 .shares{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:var(--s2) var(--s5)}
 .shares li{white-space:nowrap}.shares b{font-variant-numeric:tabular-nums}

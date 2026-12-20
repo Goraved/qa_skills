@@ -154,7 +154,7 @@ def qs(**over):
     keep = [
         (k, v)
         for k, v in request.args.items(multi=True)
-        if over and k in ("q", "source", "cat", "level", "by", "v") and v
+        if over and k in ("q", "source", "cat", "level", "remote", "by", "v") and v
     ]
     return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
 
@@ -437,7 +437,6 @@ def vacancies():
     _c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
     level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
-    have = list(dict.fromkeys(request.args.getlist("have")))
     found = [
         r
         for r in rows
@@ -446,33 +445,18 @@ def vacancies():
         and (not level or level in [stats.LEVEL_NAMES[x] for x in r["levels"]])
         and (not remote or r["remote"])
     ]
-    asked = stats.skill_table(found)["rows"]
-    # the picker offers what the whole scope asks for, so the choices do not jump around while filtering
-    offered = [x["skill"] for x in stats.skill_table(rows)["rows"][:30]]
-    shown = stats.match(found, have) if have else sorted(found, key=lambda r: r["first_seen"], reverse=True)
     return render_template(
         "vacancies.html",
-        rows=shown[:200],
+        rows=sorted(found, key=lambda r: r["first_seen"], reverse=True)[:200],
         total=len(found),
         q=q,
         source=source,
         level=level,
         levels=list(stats.LEVEL_NAMES.values()),
         remote=remote,
-        have=have,
-        offered=offered + [n for n in have if n not in offered],
-        asked=[x for x in asked if x["skill"] not in have][:10],
+        asked=stats.skill_table(found)["rows"][:10],
         groups=len({r["group"] for r in found}),
-        toggle=_toggle_skill,
     )
-
-
-def _toggle_skill(name):
-    """The current address with one skill of the chosen set added or removed."""
-    have = request.args.getlist("have")
-    have = [h for h in have if h != name] if name in have else [*have, name]
-    keep = [(k, v) for k, v in request.args.items(multi=True) if k not in ("have", "picker") and v]
-    return "/vacancies?" + urlencode(keep + [("have", h) for h in have] + [("picker", "1")])
 
 
 @app.route("/vacancy/<source>/<ext>")

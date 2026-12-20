@@ -197,7 +197,7 @@
       drawer.close();
       go(url.href);
     } else if (drawer && DRAWER.test(url.pathname)) openDrawer(url.href);
-    else go(url.href, { stay: a.hasAttribute("data-stay") }); /* data-stay: a toggle, keep the reader's place */
+    else go(url.href);
   });
 
   /* ---------- forms: apply on change, search as you type, no full reload ---------- */
