@@ -1,10 +1,13 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
 
+import re
 from collections import Counter, defaultdict
 from datetime import UTC, timedelta
 from itertools import combinations
 from math import sqrt
 from statistics import median
+
+from collector.dedup import company_key
 
 LEVEL_NAMES = {0: "Trainee / Intern", 1: "Junior", 2: "Middle", 3: "Senior", 4: "Lead / Head"}
 SOURCES = ("dou", "djinni", "robota")
@@ -18,6 +21,41 @@ def _utc(dt):
 def age_days(published, now):
     """Whole days since the source says it was published; None when it gives no publication date (robota.ua)."""
     return max(0, (_utc(now).date() - _utc(published).date()).days) if published else None
+
+
+# outsourcing, outstaffing and testing-service firms known well enough to be listed by hand; the rest stay unknown
+SERVICE_KEYS = frozenset(
+    company_key(n)
+    for n in (
+        "A-listware", "AgileEngine", "Akvelon", "AnyforSoft", "Binariks", "Brocoders", "Ciklum", "CoreWillSoft",
+        "DashDevs", "DevBrother", "DevCom", "Devico", "Devico Solutions", "Devox Software", "Digis", "Edvantis",
+        "ELEKS", "GlobalLogic", "GlobalLogic Ukraine", "Innovecs", "Intellias", "IT Delight", "Leobit", "Mobilunity",
+        "N-iX", "Nortal", "QA Madness", "QArea", "QATestLab", "SoftSvit", "Sombra", "Stormotion", "TechMagic",
+        "Techery", "TestMatick", "UST Ukraine",
+    )
+)  # fmt: skip
+# by name only; military recruiting centres are written in Ukrainian and stay employers
+_AGENCY_NAME = re.compile(r"recruit|staffing|talent|talanovyti|agency", re.IGNORECASE)
+_HIDDEN_NAME = re.compile(r"\bnda\b|анонім|аноним", re.IGNORECASE)
+COMPANY_TYPES = {"product": "продуктова", "service": "сервісна", "agency": "агенція", "hidden": "прихована (NDA)"}
+NOT_EMPLOYERS = ("agency", "hidden")
+
+
+def company_type(name, agency_flag=False, product_keys=frozenset()):
+    """agency_flag is robota.ua's own mark; product_keys are companies Djinni tags as product companies."""
+    if not name or name == "?":
+        return None
+    if agency_flag or _AGENCY_NAME.search(name):
+        return "agency"
+    if _HIDDEN_NAME.search(name):
+        return "hidden"
+    key = company_key(name)
+    return "service" if key in SERVICE_KEYS else "product" if key in product_keys else None
+
+
+def employer(r):
+    """The company of a listing when it names an employer: not an agency, not hidden behind NDA, not missing."""
+    return r["company"] if r["company"] != "?" and r["company_type"] not in NOT_EMPLOYERS else None
 
 
 def applications_per_day(applications, window, published, observed):
@@ -168,7 +206,7 @@ def market(rows):
     total = len(groups)
     level = _count(groups, lambda r: [LEVEL_NAMES[x] for x in r["levels"]] or ["не вказано в назві"])
     role = _count(groups, lambda r: r["roles"] or ["не вказано в назві"])
-    companies = Counter(g[0]["company"] for g in groups.values())
+    companies = Counter(name for g in groups.values() if (name := employer(g[0])))
     # Djinni facts come from list cards: only groups with a Djinni listing have them
     dj = {k: [r for r in rows if r["source"] == "djinni"] for k in ("rows",)}["rows"]
 
@@ -246,6 +284,7 @@ def group_info(rows):
             "skills": skills,
             "levels": {LEVEL_NAMES[x] for r in g for x in r["levels"]},
             "company": g[0]["company"],
+            "employer": employer(g[0]),
             "sources": {r["source"] for r in g},
         }
     return out
@@ -416,8 +455,8 @@ def companies(rows, limit=25):
     info = group_info(rows)
     per = defaultdict(list)
     for g in info.values():
-        if g["company"] != "?":
-            per[g["company"]].append(g)
+        if g["employer"]:
+            per[g["employer"]].append(g)
     out = []
     for name, gs in per.items():
         skills = Counter(n for g in gs for n in g["skills"])
@@ -430,6 +469,7 @@ def companies(rows, limit=25):
                 "listings": len(listing),
                 "sources": sorted({s for g in gs for s in g["sources"]}),
                 "domain": next((r["domain"] for r in listing if r["domain"]), None),
+                "type": next((r["company_type"] for r in listing if r["company_type"]), None),
                 "top": [n for n, _c in skills.most_common(6)],
                 "views": round(median(views)) if views else None,
                 "levels": sorted({lv for g in gs for lv in g["levels"]}),
@@ -672,7 +712,7 @@ def insights(rows):
             top5,
             known_groups,
             "/companies",
-            "Назви компаній не зведені, а рекрутингові агенції рахуються як роботодавці.",
+            "Назви компаній не зведені; агенції та компанії під NDA тут не рахуються.",
         )
     per_source = {s: len({r["group"] for r in rows if r["source"] == s}) for s in SOURCES}
     cross = sum(1 for g in info.values() if len(g["sources"]) > 1)

@@ -139,6 +139,7 @@ def listings(conn, rows, start, end, sources):
                 r["republished"],
                 r["per_day"],
                 *(sorted(shared.get(r["group"], {}).get(field, {})) for field in stats.SHARED_FACTS),
+                r["company_type"],
             )
         )
     return cols, out
@@ -266,6 +267,7 @@ COLUMN_NAMES = {
         "group_experience",
         "group_english",
         "group_domain",
+        "company_type",
     ],
     "skills": [
         "source",
@@ -410,9 +412,19 @@ def _ai_levels(rows):
 
 def _companies_table(rows):
     return (
-        ["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views"],
+        ["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views", "company_type"],
         [
-            (c["company"], c["groups"], c["listings"], c["sources"], c["domain"], c["levels"], c["top"], c["views"])
+            (
+                c["company"],
+                c["groups"],
+                c["listings"],
+                c["sources"],
+                c["domain"],
+                c["levels"],
+                c["top"],
+                c["views"],
+                c["type"],
+            )
             for c in stats.companies(rows, 10**6)
         ],
     )
@@ -541,7 +553,7 @@ TABLE_ABOUT = {
     "stack_languages": "Фреймворк: лише JS/TS, лише Python, обидві, інша мова, жодної. Без перетинів.",
     "skill_pairs": "Найчастіші пари навичок.",
     "ai_levels": "Згадки AI за рівнями.",
-    "companies": "Компанії, кількість вакансій і головні навички.",
+    "companies": "Роботодавці (без агенцій і NDA): тип, кількість вакансій і головні навички.",
     "competition": "Перегляди й відгуки Djinni за зрізами.",
     "market": "Рівні, ролі, компанії та поля Djinni.",
     "quality": "Повнота даних за джерелами.",

@@ -83,12 +83,20 @@ def load(conn) -> dict:
             "order by source, external_id, observed_at desc"
         )
     }
-    robota_city = dict(
-        conn.execute(
-            "select distinct on (external_id) external_id, payload->>'cityName' from listing_details "
-            "where source = 'robota' order by external_id, fetched_at desc"
-        ).fetchall()
-    )
+    robota = {
+        e: (city, agency)
+        for e, city, agency in conn.execute(
+            "select distinct on (external_id) external_id, payload->>'cityName', payload->>'isAgency' "
+            "from listing_details where source = 'robota' order by external_id, fetched_at desc"
+        )
+    }
+    product_keys = {
+        dedup.company_key(name)
+        for (name,) in conn.execute(
+            "select distinct payload->>'company' from vacancy_metric_observations where source = 'djinni' "
+            "and payload->'company_tags' ?| array['Продуктова компанія', 'Product']"
+        )
+    } - {None}
     published, source_date = {}, {}
     rows = []
     for s, e, title, url, first, last, pub, raw_date in conn.execute(
@@ -100,7 +108,8 @@ def load(conn) -> dict:
         views, apps, window, level, payload, observed = obs.get((s, e), (None,) * 6)
         payload = payload or {}
         sk = skills.get((s, e), {})
-        city = robota_city.get(e) if s == "robota" else None
+        city, agency = robota.get(e, (None, None)) if s == "robota" else (None, None)
+        company = f.company_name or f.company or "?"
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
         rows.append(
             {
@@ -108,7 +117,8 @@ def load(conn) -> dict:
                 "id": e,
                 "title": title or "",
                 "url": url,
-                "company": f.company_name or f.company or "?",
+                "company": company,
+                "company_type": stats.company_type(company, agency == "true", product_keys),
                 "group": groups.get((s, e)) or f"{s}:{e}",
                 "levels": sorted(f.levels),
                 "roles": sorted(f.roles),

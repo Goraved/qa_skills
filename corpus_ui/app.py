@@ -173,6 +173,7 @@ def age(published):
 
 
 app.jinja_env.filters["level"] = stats.LEVEL_NAMES.get
+app.jinja_env.filters["company_type"] = stats.COMPANY_TYPES.get
 app.jinja_env.globals["small_sample"] = stats.MIN_GROUPS  # a share of fewer is marked as a small sample
 
 
@@ -285,7 +286,7 @@ def overview():
         "ai_pct": stats.ai(rows)["uses_pct"],
         "groups": len(info),
         "listings": len(rows),
-        "companies": len({g["company"] for g in info.values() if g["company"] != "?"}),
+        "companies": len({g["employer"] for g in info.values() if g["employer"]}),
     }
     return render_template(
         "overview.html",
@@ -407,7 +408,14 @@ def ai():
 @app.route("/companies")
 def companies():
     _c, _f, rows = scoped()
-    return render_template("companies.html", rows=stats.companies(rows, 60))
+    every = stats.companies(rows, 10**6)
+    return render_template(
+        "companies.html",
+        rows=every[:60],
+        total=len(every),
+        typed=sum(1 for c in every if c["type"]),
+        hidden=sum(1 for i in stats.group_info(rows).values() if i["company"] != "?" and not i["employer"]),
+    )
 
 
 @app.route("/compare")

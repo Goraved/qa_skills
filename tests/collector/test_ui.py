@@ -46,6 +46,7 @@ def row(source, ext, group, **kw):
         "salary_level": None,
         "per_day": None,
         "republished": False,
+        "company_type": None,
         "sections": {},
         "published": None,
         "text_source": None,
@@ -1059,3 +1060,27 @@ def test_changes_tell_new_from_backfill_from_gone():
     got = {k: [r["id"] for r in d[k]] for k in ("new", "older", "gone")}
     assert got == {"new": ["fresh", "no-date"], "older": ["old"], "gone": ["gone"]}
     assert stats.changes(rows[:1], at(19, 13))["new"] == []  # the first collection itself
+
+
+def test_company_type_and_who_counts_as_an_employer():
+    from collector.dedup import company_key
+
+    product = {company_key("Ajax Systems")}
+    for name, flag, expected in [
+        ("Ajax Systems", False, "product"),
+        ("GlobalLogic Ukraine", False, "service"),
+        ("NDA Recruitment", False, "agency"),
+        ("talanovyti (recruitment agency)", False, "agency"),
+        ("jobseeker", True, "agency"),
+        ("Hiring Miltech (NDA)", False, "hidden"),
+        ("Анонимный работодатель", False, "hidden"),
+        ("Рекрутинговий центр СИЛ БЕЗПІЛОТНИХ СИСТЕМ", False, None),
+        ("Fonda", False, None),
+        ("?", True, None),
+    ]:
+        assert stats.company_type(name, flag, product) == expected, name
+    rows = [
+        row("dou", "1", "1", company="NDA Recruitment", company_type="agency"),
+        row("dou", "2", "2", company="Ajax Systems", company_type="product"),
+    ]
+    assert [(c["company"], c["type"]) for c in stats.companies(rows)] == [("Ajax Systems", "product")]

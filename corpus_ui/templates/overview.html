@@ -9,7 +9,7 @@
 {% if not k.groups %}<p class="empty">Немає оголошень за вибрані фільтри. Змініть період або вибірку.</p>{% else %}
 <dl class="kpis">
  <div class="kpi"><dt>Вакансій</dt><dd><span class="num">{{ k.groups|thousands }}</span><small>з {{ k.listings|thousands }} оголошень</small></dd></div>
- <div class="kpi"><dt>Компаній</dt><dd><span class="num">{{ k.companies|thousands }}</span><small>з відомою назвою</small></dd></div>
+ <div class="kpi"><dt>Роботодавців</dt><dd><span class="num">{{ k.companies|thousands }}</span><small>без агенцій і NDA</small></dd></div>
  <div class="kpi"><dt>Просять автоматизацію</dt><dd><span class="num">{{ k.auto_pct|uk }}%</span><small>ручне тестування: {{ k.manual_pct|uk }}%</small></dd></div>
  <div class="kpi"><dt>Згадують AI</dt><dd><span class="num">{{ k.ai_pct|uk }}%</span><small>інструменти чи тестування AI</small></dd></div>
 </dl>
