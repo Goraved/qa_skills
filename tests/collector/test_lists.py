@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from collector import db
+from collector import config, db
 from collector.config import Query, Source
 from collector.feeds import FeedError
 from collector.lists import _count, fetch_dou_list, parse_djinni_list, parse_dou_list
@@ -168,3 +168,11 @@ def test_djinni_list_pages_chain_only_while_page_is_full(conn):
     run_once(conn, f, [p1, p2, p3])
     assert f.calls == [p1.url, p2.url]  # page 2 was not full, so page 3 never ran
     assert count(conn, "listings") == 3
+
+
+def test_djinni_list_pages_are_asked_and_accepted_in_ukrainian_only():
+    urls = [q.url for q in config.QUERIES if q.kind == "djinni_list"]
+    assert urls and all(url.endswith("&lang=uk") for url in urls)
+    assert parse_djinni_list('<html lang="uk">' + djinni_card(1))
+    with pytest.raises(FeedError, match="served in 'en'"):
+        parse_djinni_list('<html lang="en">' + djinni_card(1))

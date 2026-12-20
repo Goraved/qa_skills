@@ -107,7 +107,8 @@ def _djinni_list_chains() -> list[Query]:
                 Query(
                     f"djinni_list:{name}:p{page}",
                     "djinni",
-                    f"{_DJL}{params}&page={page}",
+                    # the parser reads Ukrainian pages; without lang= Djinni picks by visitor, English for GitHub runners
+                    f"{_DJL}{params}&page={page}&lang=uk",
                     parent,
                     "djinni_list",
                     _DJL_FULL_PAGE,
