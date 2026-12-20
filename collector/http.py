@@ -45,6 +45,8 @@ class Fetcher:
             req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, **(headers or {})})
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT, context=_TLS) as resp:
+                    if resp.geturl() != url:
+                        resp.headers["X-Redirected-To"] = resp.geturl()
                     return resp.status, resp.read().decode("utf-8", errors="replace"), resp.headers
             except urllib.error.HTTPError as exc:
                 if exc.code == 429:

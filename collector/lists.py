@@ -203,8 +203,11 @@ def fetch_query(fetcher, q):
     """One query -> (status, items, note). Feeds and API pages are a single GET; DOU's list is a session."""
     if q.kind == "dou_list":
         return fetch_dou_list(fetcher, q.url)
-    status, body = fetcher.get(q.url)
+    status, body, headers = fetcher.request(q.url)
     if status != 200:
         return status, [], f"HTTP {status}"
+    # past its last page Djinni redirects to the list of all jobs, which parses fine and is not what was asked
+    if q.kind == "djinni_list" and headers.get("X-Redirected-To"):
+        return status, [], None
     items = parse_djinni_list(body) if q.kind == "djinni_list" else parse_response(q.source, body)
     return status, items, None

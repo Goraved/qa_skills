@@ -1,11 +1,15 @@
+import io
 import json
+import urllib.request
+from email.message import Message
 
 import pytest
 
 from collector import config, db
 from collector.config import Query, Source
 from collector.feeds import FeedError
-from collector.lists import _count, fetch_dou_list, parse_djinni_list, parse_dou_list
+from collector.http import Fetcher
+from collector.lists import _count, fetch_dou_list, fetch_query, parse_djinni_list, parse_dou_list
 from collector.run import DbSink, collect
 from tests.collector.helpers import FakeFetcher, djinni_card, dou_li, headers, make_feed
 
@@ -176,3 +180,15 @@ def test_djinni_list_pages_are_asked_and_accepted_in_ukrainian_only():
     assert parse_djinni_list('<html lang="uk">' + djinni_card(1))
     with pytest.raises(FeedError, match="served in 'en'"):
         parse_djinni_list('<html lang="en">' + djinni_card(1))
+
+
+def test_djinni_redirect_past_the_last_page_yields_nothing(monkeypatch):
+    class Redirected(io.BytesIO):
+        status, headers = 200, Message()
+
+        def geturl(self):
+            return "https://djinni.co/jobs/"
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Redirected(djinni_card(1).encode()))
+    q = Query("djinni_list:qa:p2", "djinni", "https://djinni.co/jobs/?page=2", "djinni_list:qa:p1", "djinni_list", 10)
+    assert fetch_query(Fetcher(min_interval=0), q) == (200, [], None)
