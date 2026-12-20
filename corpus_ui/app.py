@@ -517,8 +517,7 @@ def vacancies():
     ]
     return render_template(
         "vacancies.html",
-        # newest publication first; without a date from the source, the day we first saw it
-        rows=sorted(found, key=lambda r: r["published"] or r["first_seen"], reverse=True)[:200],
+        rows=stats.by_date(found)[:200],
         age=within,
         total=len(found),
         q=q,

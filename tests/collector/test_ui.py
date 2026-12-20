@@ -1108,3 +1108,14 @@ def test_english_and_experience_read_from_text(text, english, years):
 
 def test_level_from_experience():
     assert [stats.level_from_experience(y) for y in (0.5, 2, 5, None)] == ["Junior", "Middle", "Senior", None]
+
+
+def test_list_order_puts_listings_of_unknown_age_last():
+    at = lambda day: datetime(2026, 12, day, 12)
+    rows = [
+        row("dou", "backfill-undated", "1", first_seen=at(19)),
+        row("dou", "published-18", "2", first_seen=at(19), published=at(18)),
+        row("robota", "seen-21", "3", first_seen=at(21)),
+        row("dou", "published-20", "4", first_seen=at(21), published=at(20)),
+    ]
+    assert [r["id"] for r in stats.by_date(rows)] == ["seen-21", "published-20", "published-18", "backfill-undated"]

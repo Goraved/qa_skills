@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter, defaultdict
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import combinations
 from math import sqrt
 from statistics import median
@@ -96,6 +96,22 @@ def group_values(rows):
 BACKFILL = timedelta(hours=12)
 
 
+def backfill_end(rows):
+    """Listings first seen before this came with the first collection: we do not know how long they had been there."""
+    return min((_utc(r["first_seen"]) for r in rows), default=datetime.min.replace(tzinfo=UTC)) + BACKFILL
+
+
+def by_date(rows):
+    """Newest first: by publication date, else by the day we first saw it; of unknown age, last."""
+    start = backfill_end(rows)
+
+    def key(r):
+        known = r["published"] or (r["first_seen"] if _utc(r["first_seen"]) > start else None)
+        return (known is not None, _utc(known or r["first_seen"]))
+
+    return sorted(rows, key=key, reverse=True)
+
+
 def changes(rows, as_of, hours=24):
     """What the day before `as_of` (the last successful run) brought and took away.
 
@@ -104,7 +120,7 @@ def changes(rows, as_of, hours=24):
     gone: seen in the day before that one and not since
     """
     since = _utc(as_of) - timedelta(hours=hours)
-    start = min((_utc(r["first_seen"]) for r in rows), default=since) + BACKFILL
+    start = backfill_end(rows)
     seen_first = [r for r in rows if _utc(r["first_seen"]) > max(since, start)]
     fresh = lambda r: not r["published"] or _utc(r["published"]) >= since - timedelta(days=2)
     return {

@@ -7,7 +7,7 @@
 {% if not a.total %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
 <div class="grid">
  <section class="panel" aria-labelledby="h-l"><h3 id="h-l">За рівнем</h3>
-<p class="cap mut small">Частка вакансій рівня з AI. Рівні з n&nbsp;&lt;&nbsp;8 ненадійні.</p>{{ bars('b-ai-l', ai_levels, None, 'вакансій рівня') }}</section>
+<p class="cap mut small">Частка вакансій рівня з AI. Де вакансій менше {{ small_sample }}, частка орієнтовна.</p>{{ bars('b-ai-l', ai_levels, None, 'вакансій рівня') }}</section>
  <section class="panel" aria-labelledby="h-s"><h3 id="h-s">За джерелом</h3>
 <p class="cap mut small">Частка оголошень джерела з AI.</p>{{ bars('b-ai-s', ai_sources, None, 'оголошень') }}</section>
  <section class="panel" aria-labelledby="h-d"><h3 id="h-d">За галуззю Djinni</h3>
