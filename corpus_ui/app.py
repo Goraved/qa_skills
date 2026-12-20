@@ -501,7 +501,7 @@ def quality():
 
 @app.route("/vacancies")
 def vacancies():
-    _c, _f, rows = scoped()
+    c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
     level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
     within = request.args.get("age", type=int)  # published in the last N days; a listing without a date never matches
@@ -517,7 +517,7 @@ def vacancies():
     ]
     return render_template(
         "vacancies.html",
-        rows=stats.by_date(found)[:200],
+        rows=stats.by_date(found, stats.backfill_end(c["rows"]))[:200],
         age=within,
         total=len(found),
         q=q,

@@ -12,12 +12,12 @@ import zlib
 from datetime import datetime
 from pathlib import Path
 
-from collector import db, dedup, storage
+from collector import db, dedup, skills, storage
 from corpus_ui import data, stats
 
 MAX_BYTES = 8 * 1024 * 1024  # a snapshot bigger than this is not worth its place in the database
 _CODE = hashlib.sha256(
-    b"".join(Path(m).read_bytes() for m in (data.__file__, dedup.__file__, stats.__file__, __file__))
+    b"".join(Path(m).read_bytes() for m in (data.__file__, dedup.__file__, skills.__file__, stats.__file__, __file__))
 ).hexdigest()[:12]
 _FINGERPRINT = (
     "select concat_ws(':', "

@@ -101,9 +101,11 @@ def backfill_end(rows):
     return min((_utc(r["first_seen"]) for r in rows), default=datetime.min.replace(tzinfo=UTC)) + BACKFILL
 
 
-def by_date(rows):
-    """Newest first: by publication date, else by the day we first saw it; of unknown age, last."""
-    start = backfill_end(rows)
+def by_date(rows, start):
+    """Newest first: by publication date, else by the day we first saw it; of unknown age, last.
+
+    `start` is backfill_end of the whole corpus, not of the filtered rows.
+    """
 
     def key(r):
         known = r["published"] or (r["first_seen"] if _utc(r["first_seen"]) > start else None)

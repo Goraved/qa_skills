@@ -1118,4 +1118,9 @@ def test_list_order_puts_listings_of_unknown_age_last():
         row("robota", "seen-21", "3", first_seen=at(21)),
         row("dou", "published-20", "4", first_seen=at(21), published=at(20)),
     ]
-    assert [r["id"] for r in stats.by_date(rows)] == ["seen-21", "published-20", "published-18", "backfill-undated"]
+    assert [r["id"] for r in stats.by_date(rows, stats.backfill_end(rows))] == [
+        "seen-21",
+        "published-20",
+        "published-18",
+        "backfill-undated",
+    ]
