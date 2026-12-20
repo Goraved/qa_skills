@@ -172,6 +172,9 @@ def age(published):
     return "" if days is None else "сьогодні" if days == 0 else f"{days} дн. тому"
 
 
+app.jinja_env.globals["small_sample"] = stats.MIN_GROUPS  # a share of fewer is marked as a small sample
+
+
 @app.template_filter("thousands")
 def thousands(value):
     return f"{value:,}".replace(",", " ") if isinstance(value, int) else value
@@ -265,6 +268,7 @@ def overview():
             "name": m["framework"],
             "n": m["total"],
             "pct": stats.pct(m["total"], s["automation_groups"]),
+            "of": s["automation_groups"],
             "href": f"/skills/{m['framework']}{qs()}",
         }
         for m in s["matrix"]
@@ -351,13 +355,9 @@ def ai():
     return render_template(
         "ai.html",
         a=a,
-        ai_levels=[{"name": f"{x['level']} (n={x['n']})", "n": x["k"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
-        ai_sources=[
-            {"name": x["source"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_source"]
-        ],
-        ai_domains=[
-            {"name": x["domain"], "n": round(x["n"] * x["pct"] / 100), "pct": x["pct"]} for x in a["by_domain"]
-        ],
+        ai_levels=[{"name": x["level"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
+        ai_sources=[{"name": x["source"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["by_source"]],
+        ai_domains=[{"name": x["domain"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["by_domain"]],
     )
 
 

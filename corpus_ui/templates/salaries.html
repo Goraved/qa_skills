@@ -9,7 +9,7 @@
  <tbody>{% for s, v in m.salary_cover.items() if v[1] %}<tr><td>{{ s }}</td><td class="n">{{ v[0] }}</td><td class="n">{{ v[1] }}</td><td class="n">{{ ((100 * v[0] / v[1])|round(1))|uk }}%</td></tr>{% endfor %}</tbody></table></div>
  <p class="small mut">Djinni показує лише рівень $–$$$$, а зарплата в robota.ua без валюти, тому вони в долари не переводяться.</p></section>
 <section class="panel" aria-labelledby="h-l"><h3 id="h-l">Рівень зарплати в картках Djinni</h3>
-<p class="cap mut small">$ — найнижчий рівень, $$$$ — найвищий; це порядкова шкала сайту, не суми.</p>{{ bars('b-sal', levels, None, 'оголошень') }}</section>
+<p class="cap mut small">$ — найнижчий рівень, $$$$ — найвищий; це порядкова шкала сайту, не суми.</p>{{ bars('b-sal', levels, levels|sum(attribute='n'), 'оголошень Djinni з указаним рівнем') }}</section>
 </div>
 <h2>Зарплатні вилки за рівнем</h2>
 {% if m.salary and m.salary|map(attribute='n')|min >= 5 %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вилки"><table><caption>Середина вказаної вилки в доларах. Це пропозиції роботодавців, не фактичні зарплати.</caption>

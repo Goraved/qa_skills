@@ -15,7 +15,7 @@
 <h2>Усі навички за рівнем</h2>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Таблиця навичок за рівнем"><table class="sortable" id="lv-t">
  <caption>Колір клітинки — частка. Колонки рівнів не підсумовуються: вакансії без рівня в назві в них не враховані.</caption>
- <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Усі</th>{% for lv, n in t.levels %}<th scope="col" class="n">{{ lv }}<br><span class="mut fw4">n={{ n }}</span></th>{% endfor %}</tr></thead>
+ <thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Усі</th>{% for lv, n in t.levels %}<th scope="col" class="n">{{ lv }}<br><span class="mut fw4">n={{ n }}{% if n < small_sample %}<br>мала вибірка{% endif %}</span></th>{% endfor %}</tr></thead>
  <tbody>{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill|urlencode }}{{ qs() }}">{{ r.skill }}</a> <span class="tag opt">{{ r.category|cat }}</span></td><td class="n" data-v="{{ r.pct }}">{{ r.pct|uk }}%</td>
  {% for c in r.cells %}<td class="n heat{{ ' mut' if t.levels[loop.index0][1] < 8 }}" style="--v:{{ c.pct }}" data-v="{{ c.pct }}" title="{{ c.n }} вакансій">{{ c.pct|uk }}%</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
 {% endif %}{% endblock body %}

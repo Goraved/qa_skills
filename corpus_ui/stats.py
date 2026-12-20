@@ -288,7 +288,8 @@ def ai(rows):
         {
             "source": s,
             "n": len(mine := [r for r in rows if r["source"] == s]),
-            "pct": pct(sum(1 for r in mine if listing_uses(r)), len(mine)),
+            "k": (k := sum(1 for r in mine if listing_uses(r))),
+            "pct": pct(k, len(mine)),
         }
         for s in SOURCES
         if any(r["source"] == s for r in rows)
@@ -299,7 +300,7 @@ def ai(rows):
             domains[r["domain"]].append(r)
     by_domain = sorted(
         (
-            {"domain": d, "n": len(v), "pct": pct(sum(1 for r in v if listing_uses(r)), len(v))}
+            {"domain": d, "n": len(v), "k": (k := sum(1 for r in v if listing_uses(r))), "pct": pct(k, len(v))}
             for d, v in domains.items()
             if len(v) >= 5
         ),

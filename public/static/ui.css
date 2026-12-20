@@ -190,6 +190,7 @@ pre.code{background:var(--raised);border:1px solid var(--line);border-radius:var
 .bars[data-mode=pct] i{width:calc(var(--wp)*1%)}
 .bars[data-mode=n] i{width:calc(var(--wn)*1%)}
 .bars .val{grid-area:val;text-align:right;font-weight:600}
+.of{display:block;color:var(--mut);font-size:.8125rem;margin:0}
 .bars[data-mode=pct] .vn,.bars[data-mode=n] .vp{display:none}
 .bars li:hover .trk i{background:var(--hot)}
 /* narrow panel: label and value on one line, the bar under them */

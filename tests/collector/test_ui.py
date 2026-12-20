@@ -1003,3 +1003,15 @@ def test_age_counts_calendar_days_and_stays_unknown_without_a_publication_date()
     assert stats.age_days(datetime(2026, 12, 16, 23, 0), NOW) == 3
     assert stats.age_days(datetime(2026, 12, 19, 23, 0), NOW) == 0  # a date ahead of the clock is "today"
     assert stats.age_days(None, NOW) is None
+
+
+def test_shares_show_their_denominator_and_mark_a_small_sample():
+    from corpus_ui import app as ui
+
+    bars = ui.app.jinja_env.get_template("_m.html").module.bars
+    own = str(bars("a", [{"name": "SaaS", "n": 5, "of": 8, "pct": 62.5}]))
+    assert "5 з 8 · мала вибірка" in own
+    big = str(bars("b", [{"name": "x", "n": 20, "of": 40, "pct": 50.0}]))
+    assert "20 з 40" in big and "мала вибірка" not in big
+    shared = str(bars("c", [{"name": "x", "n": 3, "pct": 25.0}], 12, "вакансій"))
+    assert "Частка з 12 вакансій · мала вибірка" in shared
