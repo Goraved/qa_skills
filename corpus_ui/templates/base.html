@@ -16,7 +16,7 @@
 <body>
 <a class="skip" href="#main">Перейти до змісту</a>
 <div id="progress" aria-hidden="true"></div>
-{% set groups = [
+{% set nav_sections = [
  ('Огляд', [('/', 'Головне')]),
  ('Ринок', [('/skills', 'Навички'), ('/levels', 'Рівні'), ('/stacks', 'Стеки автоматизації'), ('/ai', 'AI'), ('/companies', 'Компанії'), ('/compare', 'Порівняння'),
             ('/competition', 'Конкуренція'), ('/salaries', 'Зарплати'), ('/market', 'Інші розрізи')]),
@@ -26,7 +26,7 @@
  <div class="brand"><a href="/{{ qs() }}">QA SKILLS</a><small>аналітика ринку QA-вакансій</small></div>
  <button type="button" class="btn small" id="menu" aria-expanded="false" aria-controls="nav">Розділи</button>
  <nav id="nav" aria-label="Розділи">
- {% for title, items in groups %}<h2 class="nav-h">{{ title }}</h2>
+ {% for title, items in nav_sections %}<h2 class="nav-h">{{ title }}</h2>
 <ul>
   {% for href, label in items %}<li><a href="{{ href }}{{ qs() }}"{% if path == href or (href != '/' and path.startswith(href)) %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}
  </ul>{% endfor %}

@@ -988,3 +988,12 @@ def test_excel_variant_and_source_filter_of_table_downloads(conn, tmp_path, monk
     skills_csv = client.get("/export/skills.csv?scope=all&excel=1").data.decode("utf-8-sig")
     assert skills_csv.startswith("source;external_id;group_id;title;")
     assert "&excel=1" in client.get("/export?excel=1").get_data(as_text=True).replace("&amp;", "&")
+
+
+def test_page_numbers_are_not_shadowed_by_the_menu(conn, tmp_path, monkeypatch):
+    """base.html once named its menu `groups`, so pages printed the whole menu where the vacancy count belongs."""
+    client = _client(conn, tmp_path, monkeypatch)
+    for path in ("/vacancies?scope=all", "/skills/word5?scope=all", "/report?scope=all"):
+        page = client.get(path).get_data(as_text=True)
+        assert "&#39;Огляд&#39;" not in page and "('Огляд'" not in page, path
+    assert "3 вакансій без дублів" in client.get("/vacancies?scope=all").get_data(as_text=True)
