@@ -229,6 +229,7 @@ dialog.drawer::backdrop{background:rgb(0 0 0/.5)}
 #drawer-body{padding:var(--s4) var(--s5) var(--s7)}
 #drawer-body h1{font-size:1.5rem}
 #drawer-body h2{margin-top:var(--s5)}
+#drawer-body .panel>h2{margin-top:0}
 #drawer-body .kpi .num{font-size:1.25rem}
 body:has(dialog.drawer[open]){overflow:hidden}
 .toasts{position:fixed;z-index:60;right:var(--s4);bottom:var(--s4);display:grid;gap:var(--s2);max-width:min(24rem,calc(100vw - var(--s6)))}

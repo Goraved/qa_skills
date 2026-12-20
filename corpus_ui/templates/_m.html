@@ -8,7 +8,7 @@
  <ol class="bars" id="{{ id }}" data-mode="pct">
  {% for i in items %}<li data-tip="{{ i.name }}: {{ i.n }}{{ (' з ' ~ total) if total else '' }} {{ unit }} ({{ i.pct|uk }}%)">
   <span class="lbl">{% if i.href %}<a href="{{ i.href }}">{{ i.name }}</a>{% else %}{{ i.name }}{% endif %}
-  {%- if i.of is defined %}<small class="of">{{ i.n }} з {{ i.of }}{{ ' · мала вибірка' if i.of < small_sample }}</small>{% endif %}</span>
+  {% if i.of is defined %}<small class="of">{{ i.n }} з {{ i.of }}{{ ' · мала вибірка' if i.of < small_sample }}</small>{% endif %}</span>
   <span class="trk" aria-hidden="true"><i style="--wn:{{ (100 * i.n / mx_n)|round(1) }};--wp:{{ (100 * i.pct / mx_p)|round(1) }}"></i></span>
   <span class="val"><b class="vn">{{ i.n }}</b><b class="vp">{{ i.pct|uk }}%</b></span></li>{% endfor %}
  </ol>

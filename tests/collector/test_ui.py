@@ -300,6 +300,7 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
         assert all(b <= a + 1 for a, b in itertools.pairwise(heads)), (url, heads)
         assert "Дані станом на" in main, url
         assert not re.search(r"</(td|th|li|dt|dd|small|span|b)><[a-z]", main), url
+        assert not re.search(r"[^\W\d_]\d+ з \d", re.sub(r"<[^>]+>", "", main)), url  # "Senior36 з 52"
     # and one address leads to everything
     from collector import db  # the raw files read the database itself
 
@@ -1151,3 +1152,11 @@ def test_list_order_puts_listings_of_unknown_age_last():
         "published-18",
         "backfill-undated",
     ]
+
+
+def test_a_bar_without_a_link_keeps_its_name_apart_from_the_count():
+    from corpus_ui import app as ui
+
+    bars = ui.app.jinja_env.get_template("_m.html").module.bars
+    text = re.sub(r"<[^>]+>", "", str(bars("a", [{"name": "Senior", "n": 36, "of": 52, "pct": 69.2}])))
+    assert "Senior36" not in text and "36 з 52" in text

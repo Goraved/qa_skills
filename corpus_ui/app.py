@@ -256,7 +256,10 @@ def llms_txt():
 @app.route("/robots.txt")
 def robots_txt():
     return Response(
-        f"User-agent: *\nAllow: /\n# дані для програмного читання: {_base_url()}/llms.txt\n", mimetype="text/plain"
+        # the two expensive builds are for a person's click, not for a crawler following links
+        "User-agent: *\nDisallow: /report.pdf\nDisallow: /export/all.zip\n"
+        f"# дані для програмного читання: {_base_url()}/llms.txt\n",
+        mimetype="text/plain",
     )
 
 
