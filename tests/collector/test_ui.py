@@ -282,6 +282,9 @@ def test_every_page_renders_on_the_loaded_corpus(conn, tmp_path, monkeypatch):
     ).fetchall()[0][0]
     ui._cache["value"] = data.load(conn)
     assert finished.isoformat().encode() in client.get("/guide").data
+    assert client.get("/new").status_code == 200
+    day = client.get("/new.json?scope=all").get_json()
+    assert day["data_as_of"] == finished.isoformat() and {"new", "older", "gone"} <= day.keys()
     assert client.get("/skills/Nothing?scope=all").status_code == 404
 
 
@@ -1039,3 +1042,20 @@ def test_applications_per_day_uses_the_window_for_older_vacancies():
 def test_group_values_keep_both_when_sources_disagree():
     rows = [row("djinni", "1", "g", english="B2"), row("dou", "2", "g", english="B1"), row("robota", "3", "g")]
     assert stats.group_values(rows)["g"]["english"] == {"B2": ["djinni"], "B1": ["dou"]}
+
+
+def test_changes_tell_new_from_backfill_from_gone():
+    as_of = datetime(2026, 12, 25, 12, 0)
+    at = lambda day, hour=12: datetime(2026, 12, day, hour)
+    rows = [
+        row("dou", "backfill", "1", first_seen=at(19), last_seen=at(25)),
+        row("dou", "fresh", "2", first_seen=at(25, 6), published=at(24), last_seen=at(25)),
+        row("dou", "no-date", "3", first_seen=at(25, 6), last_seen=at(25)),
+        row("dou", "old", "4", first_seen=at(25, 6), published=at(1), last_seen=at(25)),
+        row("dou", "gone", "5", first_seen=at(19), last_seen=at(23, 20)),
+        row("dou", "long-gone", "6", first_seen=at(19), last_seen=at(21)),
+    ]
+    d = stats.changes(rows, as_of)
+    got = {k: [r["id"] for r in d[k]] for k in ("new", "older", "gone")}
+    assert got == {"new": ["fresh", "no-date"], "older": ["old"], "gone": ["gone"]}
+    assert stats.changes(rows[:1], at(19, 13))["new"] == []  # the first collection itself

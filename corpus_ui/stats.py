@@ -1,7 +1,7 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
 
 from collections import Counter, defaultdict
-from datetime import UTC
+from datetime import UTC, timedelta
 from itertools import combinations
 from math import sqrt
 from statistics import median
@@ -47,6 +47,29 @@ def group_values(rows):
                 if r["source"] not in sources:
                     sources.append(r["source"])
     return out
+
+
+# the first collection took everything the sites already had; none of it is news
+BACKFILL = timedelta(hours=12)
+
+
+def changes(rows, as_of, hours=24):
+    """What the day before `as_of` (the last successful run) brought and took away.
+
+    new: first seen in that day and published in it or shortly before, or with no publication date
+    older: first seen in that day, published earlier (we only now reached it)
+    gone: seen in the day before that one and not since
+    """
+    since = _utc(as_of) - timedelta(hours=hours)
+    start = min((_utc(r["first_seen"]) for r in rows), default=since) + BACKFILL
+    seen_first = [r for r in rows if _utc(r["first_seen"]) > max(since, start)]
+    fresh = lambda r: not r["published"] or _utc(r["published"]) >= since - timedelta(days=2)
+    return {
+        "since": since,
+        "new": [r for r in seen_first if fresh(r)],
+        "older": [r for r in seen_first if not fresh(r)],
+        "gone": [r for r in rows if since - timedelta(hours=hours) <= _utc(r["last_seen"]) < since],
+    }
 
 
 def filter_period(rows, start=None, end=None):

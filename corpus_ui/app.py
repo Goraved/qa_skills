@@ -172,6 +172,7 @@ def age(published):
     return "" if days is None else "сьогодні" if days == 0 else f"{days} дн. тому"
 
 
+app.jinja_env.filters["level"] = stats.LEVEL_NAMES.get
 app.jinja_env.globals["small_sample"] = stats.MIN_GROUPS  # a share of fewer is marked as a small sample
 
 
@@ -305,6 +306,48 @@ def overview():
             {"name": x["source"], "n": x["groups"], "pct": stats.pct(x["groups"], len(info))} for x in o["per_source"]
         ],
     )
+
+
+def _day_changes():
+    """-> (corpus, finish of the last successful run, stats.changes) for the chosen scope; 404 before the first run."""
+    c, as_of = corpus(), last_collect()
+    if not as_of:
+        abort(404)
+    return c, as_of, stats.changes(stats.in_scope(c["rows"], filters()["qa_only"]), as_of)
+
+
+@app.route("/new")
+def new():
+    c, as_of, d = _day_changes()
+    newest = lambda rs: sorted(rs, key=lambda r: r["published"] or r["first_seen"], reverse=True)
+    return render_template(
+        "new.html",
+        as_of=as_of,
+        since=d["since"],
+        groups=[
+            ("Нові вакансії", "new", newest(d["new"])),
+            ("Вперше побачені, але опубліковані раніше", "older", newest(d["older"])),
+            ("Не бачили вже добу", "gone", newest(d["gone"])),
+        ],
+        coverage=stats.quality([], c["coverage"])["coverage"],
+    )
+
+
+@app.route("/new.json")
+def new_json():
+    """The same as /new in one file for a script or an agent: every listing with its facts, no vacancy texts."""
+    c, as_of, d = _day_changes()
+    cols, rows = export.listings(None, c["rows"], None, None, None)
+    by_key = {(r[0], r[1]): dict(zip(cols, r)) for r in rows}
+    body = {
+        "data_as_of": as_of,
+        "since": d["since"],
+        "scope": "qa" if filters()["qa_only"] else "all",
+        "sources_last_run": stats.quality([], c["coverage"])["coverage"],
+        "note": "gone means not seen for a day; a saturated or failed query means a source was not read in full",
+        **{k: [by_key[(r["source"], r["id"])] for r in d[k]] for k in ("new", "older", "gone")},
+    }
+    return Response(json.dumps(body, ensure_ascii=False, default=lambda v: v.isoformat()), mimetype="application/json")
 
 
 @app.route("/skills")
