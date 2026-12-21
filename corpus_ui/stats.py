@@ -32,7 +32,12 @@ BENCHMARKS = {
         ("Відгуків на вакансію в середньому, QA Manual", "77,9 (рік тому 33,7)", "листопад 2026", _DJINNI_2026),
         ("Відгуків на вакансію в середньому, QA Automation", "40,4 (рік тому 13,0)", "листопад 2026", _DJINNI_2026),
         ("Відгуків на вакансію в середньому, QA Hardware / Embedded", "7,1", "листопад 2026", _DJINNI_2026),
-        ("Вакансій онлайн за рік, QA / QA Automation", "−73% / −47%", "листопад 2026", _DJINNI_2026),
+        (
+            "Вакансій онлайн за рік, QA / QA Automation",
+            "−73% / −47% (частину падіння QA дає виділення QA Hardware / Embedded у травні 2026)",
+            "листопад 2026 проти листопада 2025",
+            _DJINNI_2026,
+        ),
         ("Відгуків на вакансію, усі напрями: DOU / з них DefTech", "39,6 / 12,6", "листопад 2026", _DOU_JOBS_2026),
     ),
     "ai": (
@@ -54,7 +59,7 @@ SERVICE_KEYS = frozenset(
 )  # fmt: skip
 # product and hybrid companies named as such in DOU's reviews of 2026 (the top-50 ranking also counts the IT
 # departments of non-IT companies): https://dou.ua/lenta/articles/top-product-companies-winter-2026/ and
-# https://dou.ua/lenta/articles/jobs-and-trends-2026/
+# https://dou.ua/lenta/articles/jobs-and-trends-2026/ (NovaPay: .../top-product-companies-winter-2025/)
 PRODUCT_KEYS = frozenset(
     company_key(n)
     for n in (
