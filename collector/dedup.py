@@ -23,7 +23,7 @@ from collector import db
 from collector.feeds import normalize_text
 from collector.skills import choose_text
 
-VERSION = "dedup_v1"
+VERSION = "dedup_v2"
 PARAMS = {
     "title_same": 0.8,  # same company and a near-identical title ...
     "title_same_text": 0.3,  # ... plus at least some shared text (when both texts are long enough)
