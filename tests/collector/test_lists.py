@@ -174,6 +174,12 @@ def test_djinni_list_pages_chain_only_while_page_is_full(conn):
     assert count(conn, "listings") == 3
 
 
+def test_djinni_hardware_qa_category_is_read_by_feed_and_by_list():
+    urls = {q.query_id: q.url for q in config.QUERIES}
+    for query_id in ("djinni:qa-hardware", "djinni_list:qa-hardware:p1"):
+        assert "primary_keyword=QA%20Hardware%20%2F%20Embedded" in urls[query_id]
+
+
 def test_djinni_list_pages_are_asked_and_accepted_in_ukrainian_only():
     urls = [q.url for q in config.QUERIES if q.kind == "djinni_list"]
     assert urls and all(url.endswith("&lang=uk") for url in urls)

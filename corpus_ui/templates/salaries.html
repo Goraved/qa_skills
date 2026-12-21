@@ -18,6 +18,6 @@
 {% else %}<p class="empty">Розподіл за рівнем не показано: хоча б в одному рівні менше 5 оголошень із зарплатою{% if m.salary %} ({% for x in m.salary %}{{ x.level }} — {{ x.n }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}. Висновки з такої вибірки були б випадковими.</p>{% endif %}
 <h2>Де шукати ринкові зарплати</h2>
 <p>Вакансії показують пропозиції, а не те, що люди реально отримують. Фактичні медіанні зарплати QA щороку публікує DOU за опитуванням фахівців, у доларах після податків:</p>
-<ul>{% for label, url in dou_reports %}<li><a href="{{ url }}" rel="noopener noreferrer" target="_blank">Зарплати тестувальників DOU: {{ label }}</a></li>{% endfor %}</ul>
+<ul>{% for label, url in dou_reports %}<li><a href="{{ url }}" rel="noopener noreferrer" target="_blank">Зарплати тестувальників DOU: {{ label }}</a></li>{% endfor %}<li><a href="https://blog.djinni.co/post/it-job-market-2026" rel="noopener noreferrer" target="_blank">Огляд ринку Djinni за 2026: зарплати найнятих</a></li></ul>
 <p class="small mut">Ці звіти не порівнюються з нашими даними напряму: інша методологія (опитування, чисті суми) і інша вибірка.</p>
 {% endblock body %}

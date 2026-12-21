@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import csv with context %}
+{% extends "base.html" %}{% from "_m.html" import benchmarks_block, csv with context %}
 {% block title %}Конкуренція на Djinni{% endblock title %}
 {% block head %}<h1>Конкуренція на Djinni</h1>
 <p class="lede">Перегляди й відгуки з карток списку. Відгуки «за 30 днів» і «за весь час» — різні величини, тому розбивки нижче беруть лише формат «за 30 днів» ({{ c.window.n if c.window else 0 }} оголошень).</p>{% endblock head %}
@@ -28,4 +28,5 @@
 <section class="panel"><h3>{{ title }}</h3>
 {% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table><thead><tr><th scope="col">Вакансія</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td><a href="/vacancy/djinni/{{ r.id }}{{ qs() }}">{{ r.title[:44] }}</a><div class="small mut">{{ r.company }}</div></td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n">{{ r.per100|uk }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">Немає даних.</p>{% endif %}</section>{% endfor %}
-</div>{% endif %}{% endblock body %}
+</div>{% endif %}
+{{ benchmarks_block('competition') }}{% endblock body %}

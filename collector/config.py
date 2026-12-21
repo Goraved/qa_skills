@@ -94,7 +94,14 @@ _DJL = "https://djinni.co/jobs/?primary_keyword="
 # >= 10 cards counts as "full" and the next page is requested; the repeat only costs a request.
 _DJL_PAGES = 5
 _DJL_FULL_PAGE = 10
-_DJL_SLICES = {"qa": "QA", "qa-automation": "QA%20Automation", **{f"qa+exp={e}": f"QA&exp_level={e}" for e in _DJ_EXP}}
+# Djinni moved hardware and embedded testing out of "QA" into its own category in May 2026
+_DJ_HARDWARE = "QA%20Hardware%20%2F%20Embedded"
+_DJL_SLICES = {
+    "qa": "QA",
+    "qa-automation": "QA%20Automation",
+    "qa-hardware": _DJ_HARDWARE,
+    **{f"qa+exp={e}": f"QA&exp_level={e}" for e in _DJ_EXP},
+}
 
 
 def _djinni_list_chains() -> list[Query]:
@@ -129,6 +136,7 @@ def _queries() -> list[Query]:
             qs.append(Query(key, "dou", f"{_DOU}&exp={exp}&{flt}", f"dou:exp={exp}"))
     qs.append(Query("djinni:qa", "djinni", _DJ + "QA"))
     qs.append(Query("djinni:qa-automation", "djinni", _DJ + "QA%20Automation"))
+    qs.append(Query("djinni:qa-hardware", "djinni", _DJ + _DJ_HARDWARE))
     for exp in _DJ_EXP:
         qs.append(Query(f"djinni:qa+exp={exp}", "djinni", f"{_DJ}QA&exp_level={exp}", "djinni:qa"))
     qs += _robota_chains()

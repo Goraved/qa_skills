@@ -13,6 +13,8 @@ STRONG_QA_TITLE = re.compile(
 )
 # robota.ua carries the platform's own dummy postings ("Junior for test3"); they stay stored but are not vacancies
 DUMMY_TITLE = re.compile(r"\bfor test\d+\b", re.IGNORECASE)
+# queries added after the corpus began: the jump in counts on that day is wider coverage, not the market
+ADDED_QUERIES = {"djinni%:qa-hardware%": "категорія Djinni «QA Hardware / Embedded»"}
 _USD = re.compile(r"\$\s?(\d[\d\s,]*)(?:\s*[–-]\s*\$?\s*(\d[\d\s,]*))?")
 
 
@@ -214,8 +216,17 @@ def load(conn) -> dict:
         "select sq.source, q.coverage_status, count(*) from query_runs q join source_queries sq using (query_id) "
         "where q.run_id = (select max(run_id) from collection_runs where status = 'ok') group by 1, 2 order by 1, 2"
     ).fetchall()
+    widened = [
+        (since, what)
+        for pattern, what in ADDED_QUERIES.items()
+        for (since,) in conn.execute(
+            "select min(requested_at) from query_runs where query_id like %s and response_count > 0", (pattern,)
+        )
+        if since
+    ]
     return {
         "rows": rows,
+        "widened": widened,
         "coverage": coverage,
         "storage": storage.status(conn),
         "match": conn.execute(

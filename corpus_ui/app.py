@@ -214,6 +214,14 @@ def last_collect():
     return next((r[3] for r in runs if r[4] == "ok" and r[3]), None)
 
 
+def widened():
+    """(first collected, what) for every query added after the corpus began; empty when there is no data."""
+    try:
+        return corpus().get("widened", [])
+    except psycopg.Error, HTTPException:
+        return []
+
+
 # (section, ((address, name, what is on the page), ...)): the sidebar and /llms.txt are both built from this
 NAV = (
     ("Огляд", (
@@ -277,6 +285,8 @@ def common():
         "presets": presets(),
         "custom_period": _custom_period(),
         "dou_reports": DOU_SALARY_REPORTS,
+        "benchmarks": stats.BENCHMARKS,
+        "widened": widened,
         "page_help": guide.HELP.get(request.endpoint),
     }
 
@@ -407,6 +417,7 @@ def new_json():
         "since": d["since"],
         "scope": "qa" if filters()["qa_only"] else "all",
         "sources_last_run": stats.quality([], c["coverage"])["coverage"],
+        "coverage_changes": [{"first_collected": since, "added": what} for since, what in c.get("widened", [])],
         "note": "gone means not seen for a day; a saturated or failed query means a source was not read in full",
         **{k: [by_key[(r["source"], r["id"])] for r in d[k]] for k in ("new", "older", "gone")},
     }

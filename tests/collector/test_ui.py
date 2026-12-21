@@ -181,6 +181,7 @@ def test_ai_share_by_level_and_source_and_requirement_examples():
     }["Junior"] == 0.0
     assert {x["source"]: x["pct"] for x in a["by_source"]} == {"dou": 100.0, "djinni": 0.0}
     assert [e["id"] for e in a["examples"]] == ["1"]  # only the "requirements" section counts as an example
+    assert (a["tool_pct"], a["build_pct"]) == (50.0, 0.0)
     assert a["tools"][0]["name"] == "Claude"
 
 
@@ -532,6 +533,30 @@ def _client(conn, tmp_path, monkeypatch, extra_rows=()):
     loaded["rows"] = loaded["rows"] + list(extra_rows)
     monkeypatch.setattr(ui, "_cache", {"at": time.time(), "value": loaded})
     return ui.app.test_client()
+
+
+def test_a_later_added_category_is_announced_and_outside_figures_carry_their_source(conn, tmp_path, monkeypatch):
+    from collector import config, db
+    from corpus_ui import app as ui
+
+    client = _client(conn, tmp_path, monkeypatch)
+    conn.execute("update collection_runs set status = 'ok', finished_at = '2026-12-20 10:07:00+00'")
+    assert data.load(conn)["widened"] == []  # nothing from that category yet, so no note
+    added = next(q for q in config.QUERIES if q.query_id == "djinni:qa-hardware")
+    db.sync_config(conn, [s for s in config.SOURCES if s.name == "djinni"], [added])
+    conn.execute(
+        "insert into query_runs(run_id, query_id, requested_at, http_status, response_count, source_limit, "
+        "is_saturated, coverage_status) values ((select max(run_id) from collection_runs), %s, "
+        "'2026-12-22 04:00:00+00', 200, 47, 75, false, 'complete')",
+        (added.query_id,),
+    )
+    ui._cache["value"] = data.load(conn)
+    for url in ("/new", "/quality", "/llms.txt"):
+        assert "З 22.12.2026 у зборі категорія Djinni" in client.get(url).data.decode(), url
+    change = client.get("/new.json").get_json()["coverage_changes"]
+    assert [c["first_collected"][:10] for c in change] == ["2026-12-22"]
+    for url, source in (("/competition", "blog.djinni.co"), ("/ai", "blog.djinni.co"), ("/llms.txt", "dou.ua/lenta")):
+        assert source in client.get(f"{url}?scope=all").data.decode(), url
 
 
 def test_skill_names_with_a_slash_resolve_and_links_encode_them(conn, tmp_path, monkeypatch):
@@ -1107,6 +1132,10 @@ def test_company_type_and_who_counts_as_an_employer():
         ("Анонимный работодатель", False, "hidden"),
         ("Рекрутинговий центр СИЛ БЕЗПІЛОТНИХ СИСТЕМ", False, None),
         ("Fonda", False, None),
+        ("EVERSTAR | Робота в MilTech", False, "agency"),  # the Djinni product tag does not outrank this
+        ("Eleven", False, "agency"),
+        ("Eleven Labs", False, None),
+        ("SKELAR", False, "product"),  # named in DOU's review, no Djinni tag needed
         ("?", True, None),
     ]:
         assert stats.company_type(name, flag, product) == expected, name

@@ -15,6 +15,12 @@
 </div>{% endif %}
 {% endmacro %}
 {% macro csv(name, label='Завантажити CSV') %}<a class="btn small" href="/table/{{ name }}.csv{{ qs() }}" download>{{ label }}</a>{% endmacro %}
+{# figures published by others (stats.BENCHMARKS), each with its source, next to ours #}
+{% macro benchmarks_block(key) %}<section class="mt5"><h2>Орієнтири з інших джерел</h2>
+<p class="small mut">Це середні по майданчику за один місяць або обсяги всього ринку. З нашими медіанами по оголошеннях напряму не порівнюються.</p>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Орієнтири з інших джерел"><table class="cards"><thead><tr><th scope="col">Показник</th><th scope="col">Значення</th><th scope="col">Період</th><th scope="col">Джерело</th></tr></thead>
+<tbody>{% for what, value, period, source in benchmarks[key] %}<tr><td class="main">{{ what }}</td><td data-l="значення">{{ value }}</td><td class="nowrap" data-l="період">{{ period }}</td><td data-l="джерело"><a href="{{ source[1] }}" rel="noopener noreferrer" target="_blank">{{ source[0] }}</a></td></tr>{% endfor %}</tbody></table></div></section>{% endmacro %}
+{% macro widened_note() %}{% for since, what in widened() %}<p class="callout info small" role="note">З {{ since.astimezone(utc).strftime('%d.%m.%Y') }} у зборі {{ what }}. Стрибок кількості того дня — розширення покриття, а не зміна ринку.</p>{% endfor %}{% endmacro %}
 {% macro empty_note(rows) %}{% if not rows %}<p class="empty">Немає даних за вибрані фільтри. Змініть період або вибірку.</p>{% endif %}{% endmacro %}
 {# "how to read" block: (term, explanation) pairs #}
 {% macro how(items) %}<details class="how"><summary>Як це читати</summary><dl>{% for t, d in items %}<dt>{{ t }}</dt><dd>{{ d }}</dd>{% endfor %}</dl></details>{% endmacro %}
