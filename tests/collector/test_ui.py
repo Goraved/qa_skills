@@ -1130,7 +1130,13 @@ def test_company_type_and_who_counts_as_an_employer():
         ("jobseeker", True, "agency"),
         ("Hiring Miltech (NDA)", False, "hidden"),
         ("Анонимный работодатель", False, "hidden"),
-        ("Рекрутинговий центр СИЛ БЕЗПІЛОТНИХ СИСТЕМ", False, None),
+        ("Рекрутинговий центр СИЛ БЕЗПІЛОТНИХ СИСТЕМ", False, "state"),
+        ("427-а окрема бригада безпілотних систем", False, "state"),
+        ("ЦМТР", False, "state"),
+        ("Центральний об'єднаний районний ТЦК та СП", False, "state"),
+        ("Об'єднані технології", False, None),  # not a military unit
+        ("ЕПІЦЕНТР МАРКЕТПЛЕЙС", False, None),
+        ("Digis (a Fiverr company)", False, "service"),
         ("Fonda", False, None),
         ("EVERSTAR | Робота в MilTech", False, "agency"),  # the Djinni product tag does not outrank this
         ("Eleven", False, "agency"),

@@ -164,7 +164,7 @@ def load(conn) -> dict:
         payload = payload or {}
         sk = skills.get((s, e), {})
         city, agency = robota.get(e, (None, None)) if s == "robota" else (None, None)
-        company = f.company_name or f.company or "?"
+        company = dedup.canonical_name(f.company_name or f.company) or "?"
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
         # what the source states in its own field stays apart from what is only read out of the text
         text = choose_text(*texts[(s, e)])[0] if (s, e) in texts else ""

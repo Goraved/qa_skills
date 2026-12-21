@@ -165,3 +165,9 @@ def test_overrides_table_feeds_the_algorithm(conn):
     different, same = dedup.load_overrides(conn)
     members, _d, _b = build(dedup.load_facts(conn), different, same)
     assert len(members) == 4
+
+
+def test_hand_checked_spellings_of_one_employer_share_a_key():
+    assert dedup.company_key("Digis (a Fiverr company)") == dedup.company_key("Digis")
+    assert dedup.company_key("Інфозахист, ТОВ, НВЦ") == dedup.company_key("Infozahyst")
+    assert dedup.company_key("StellarsTech") != dedup.company_key("StellarTech")  # two different companies

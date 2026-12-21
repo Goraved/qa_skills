@@ -73,7 +73,21 @@ PRODUCT_KEYS = frozenset(
 # recruiting agencies for the defence sector according to DOU's jobs review of 2026
 _AGENCY_NAME = re.compile(r"recruit|staffing|talent|talanovyti|agency|\beverstar\b|^eleven$", re.IGNORECASE)
 _HIDDEN_NAME = re.compile(r"\bnda\b|анонім|аноним", re.IGNORECASE)
-COMPANY_TYPES = {"product": "продуктова", "service": "сервісна", "agency": "агенція", "hidden": "прихована (NDA)"}
+# military units, recruiting centres and state or municipal bodies: employers, but neither product nor service.
+# The last two names say nothing by themselves; their vacancy texts describe military service
+_STATE_NAME = re.compile(
+    r"бригад|батальйон|корпус|\bошб\b|\bброп\b|\bнгу\b|\bзсу\b|\bсбс\b|\bбпс\b|\bтцк\b|військ|міністерств|комплектування"
+    r"|рекрутинг\w* центр|центр\w* рекрутингу|спеціальний центр|сил безпілотних|\bгіоц\b|суспільна телерадіо"
+    r"|оборонних технологій|^цмтр$|^офіс сталевих$",
+    re.IGNORECASE,
+)
+COMPANY_TYPES = {
+    "product": "продуктова",
+    "service": "сервісна",
+    "state": "військо / держава",
+    "agency": "агенція",
+    "hidden": "прихована (NDA)",
+}
 NOT_EMPLOYERS = ("agency", "hidden")
 
 
@@ -85,6 +99,8 @@ def company_type(name, agency_flag=False, product_keys=frozenset()):
         return "agency"
     if _HIDDEN_NAME.search(name):
         return "hidden"
+    if _STATE_NAME.search(name):
+        return "state"
     key = company_key(name)
     return "service" if key in SERVICE_KEYS else "product" if key in PRODUCT_KEYS or key in product_keys else None
 

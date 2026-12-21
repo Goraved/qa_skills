@@ -35,6 +35,8 @@ PARAMS = {
 }
 
 _LEGAL = re.compile(r"\b(?:ltd|llc|inc|corp|gmbh|ooo|тов|пп|фоп|group|ukraine|україна)\b\.?", re.IGNORECASE)
+# the same employer written differently by the sources, checked by hand
+_ALIASES = {"Digis (a Fiverr company)": "Digis", "Інфозахист, ТОВ, НВЦ": "Infozahyst"}
 _LEVELS = [
     (0, r"trainee|intern|стаж|інтерн"),
     (1, r"junior|джуніор|\bjr\b"),
@@ -107,10 +109,14 @@ class Facts:
         self.key = (self.source, self.external_id)
 
 
+def canonical_name(name: str | None) -> str | None:
+    return _ALIASES.get(name, name)
+
+
 def company_key(name: str | None) -> str | None:
     if not name:
         return None
-    key = re.sub(r"[^\w]|_", "", _LEGAL.sub(" ", name.lower()))
+    key = re.sub(r"[^\w]|_", "", _LEGAL.sub(" ", canonical_name(name).lower()))
     return key or None
 
 
