@@ -897,10 +897,12 @@ def test_dictionary_covers_every_column_of_every_csv(conn, tmp_path, monkeypatch
     client = _client(conn, tmp_path, monkeypatch)
     rows = data.load(conn)["rows"]
     for name in export.DATASETS:
-        columns, _rows = export.dataset(conn, name, rows, None, None, None)
+        columns, table = export.dataset(conn, name, rows, None, None, None)
+        assert {len(line) for line in table} <= {len(columns)}, name
         assert list(columns) == export.COLUMN_NAMES[name], name
     for name, build in export.TABLES.items():
-        columns, _rows = build(rows)
+        columns, table = build(rows)
+        assert {len(line) for line in table} <= {len(columns)}, name  # a header without its value shifts the file
         assert [c for c in columns if not guide.describe(c)] == [], name
     for columns in export.COLUMN_NAMES.values():
         assert all(guide.describe(c) for c in columns)

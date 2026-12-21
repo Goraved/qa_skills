@@ -143,7 +143,7 @@ def listings(conn, rows, start, end, sources):
                 r["english_text"],
                 r["experience_text"],
                 r["level_by_experience"],
-                r["deftech"],
+                r["deftech"] or None,
             )
         )
     return cols, out
@@ -443,6 +443,7 @@ def _companies_table(rows):
                 c["top"],
                 c["views"],
                 c["type"],
+                c["deftech"] or None,  # empty, not false: unknown is not "no"
             )
             for c in stats.companies(rows, 10**6)
         ],
@@ -554,7 +555,7 @@ def _vacancies_table(rows):
             v["url"],
             v["published"],
             v["company_type"],
-            v["deftech"],
+            v["deftech"] or None,
         )
         for v in stats.vacancies(rows)
     ]
