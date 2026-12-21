@@ -1,10 +1,12 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
 
+import csv
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from itertools import combinations
 from math import sqrt
+from pathlib import Path
 from statistics import median
 
 from collector.dedup import company_key
@@ -45,6 +47,12 @@ BENCHMARKS = {
         ("Вакансії зі створення AI-продуктів: LLM, RAG, агенти (усі напрями)", "близько 10%", "2026", _DJINNI_2026),
     ),
 }
+
+# companies looked up one by one, each with a source; a decision here outranks the automatic signals below.
+# An empty cell means "not established" and leaves the signals to speak
+REVIEWED_FILE = Path(__file__).with_name("company_types.csv")
+with REVIEWED_FILE.open(encoding="utf-8", newline="") as _f:
+    _REVIEWED = {company_key(r["company"]): r for r in csv.DictReader(_f)}
 
 # outsourcing, outstaffing and testing-service firms known well enough to be listed by hand; the rest stay unknown
 SERVICE_KEYS = frozenset(
@@ -91,6 +99,8 @@ _DEFTECH_NAME = re.compile(r"mil-?tech|def-?tech|мілтех", re.IGNORECASE)
 COMPANY_TYPES = {
     "product": "продуктова",
     "service": "сервісна",
+    "hybrid": "продукт і послуги",
+    "inhouse": "внутрішнє ІТ",
     "state": "військо / держава",
     "agency": "агенція",
     "hidden": "прихована (NDA)",
@@ -102,6 +112,8 @@ def company_type(name, agency_flag=False, product_keys=frozenset()):
     """agency_flag is robota.ua's own mark; product_keys are companies Djinni tags as product companies."""
     if not name or name == "?":
         return None
+    if reviewed := _REVIEWED.get(company_key(name), {}).get("type"):
+        return reviewed
     if agency_flag or _AGENCY_NAME.search(name):
         return "agency"
     if _HIDDEN_NAME.search(name):
@@ -118,6 +130,8 @@ def is_deftech(name, deftech_keys=frozenset()):
     if not name or name == "?":
         return False
     key = company_key(name)
+    if reviewed := _REVIEWED.get(key, {}).get("deftech"):
+        return reviewed == "yes"
     return bool(_DEFTECH_NAME.search(name)) or key in DEFTECH_KEYS or key in deftech_keys
 
 

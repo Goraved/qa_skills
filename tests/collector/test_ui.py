@@ -1185,6 +1185,22 @@ def test_deftech_is_a_mark_beside_the_type_and_only_from_a_source():
     assert (company["type"], company["deftech"]) == ("product", True)
 
 
+def test_reviewed_companies_outrank_the_automatic_signals():
+    from collector.dedup import company_key
+
+    djinni_tag = {company_key("TrueGroup")}
+    assert stats.company_type("TrueGroup", False, djinni_tag) == "service"  # reviewed, against Djinni's product tag
+    assert stats.company_type("Dream2Team") == "agency"
+    assert stats.company_type("ТзОВ Автофан Львів") == "inhouse"
+    assert stats.company_type("LABVAY") is None  # not established: stays unknown
+    assert stats.is_deftech("Infozahyst") and stats.is_deftech("Інфозахист, ТОВ, НВЦ")
+    assert not stats.is_deftech("AirDodge", {company_key("AirDodge")})  # reviewed "no" beats a badge
+    with stats.REVIEWED_FILE.open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            assert r["type"] in {"", *stats.COMPANY_TYPES} and r["deftech"] in {"", "yes", "no"}, r
+            assert r["evidence"].startswith("https://"), r
+
+
 def test_level_from_experience():
     assert [stats.level_from_experience(y) for y in (0.5, 2, 5, None)] == ["Junior", "Middle", "Senior", None]
 
