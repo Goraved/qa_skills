@@ -1194,7 +1194,8 @@ def test_reviewed_companies_outrank_the_automatic_signals():
     assert stats.company_type("ТзОВ Автофан Львів") == "inhouse"
     assert stats.company_type("LABVAY") is None  # not established: stays unknown
     assert stats.is_deftech("Infozahyst") and stats.is_deftech("Інфозахист, ТОВ, НВЦ")
-    assert not stats.is_deftech("AirDodge", {company_key("AirDodge")})  # reviewed "no" beats a badge
+    assert not stats.is_deftech("AirDodge")
+    assert stats.is_deftech("AirDodge", {company_key("AirDodge")})  # "not found" in the review does not hide a badge
     with stats.REVIEWED_FILE.open(encoding="utf-8") as f:
         for r in csv.DictReader(f):
             assert r["type"] in {"", *stats.COMPANY_TYPES} and r["deftech"] in {"", "yes", "no"}, r

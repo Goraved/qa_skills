@@ -130,9 +130,9 @@ def is_deftech(name, deftech_keys=frozenset()):
     if not name or name == "?":
         return False
     key = company_key(name)
-    if reviewed := _REVIEWED.get(key, {}).get("deftech"):
-        return reviewed == "yes"
-    return bool(_DEFTECH_NAME.search(name)) or key in DEFTECH_KEYS or key in deftech_keys
+    # the reviewed list only adds: its "no" means nothing was found, which a badge or a name may still answer
+    reviewed = _REVIEWED.get(key, {}).get("deftech") == "yes"
+    return reviewed or bool(_DEFTECH_NAME.search(name)) or key in DEFTECH_KEYS or key in deftech_keys
 
 
 def level_from_experience(years):
