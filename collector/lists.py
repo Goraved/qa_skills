@@ -167,7 +167,7 @@ def parse_djinni_list(markup: str) -> list[Item]:
         fields = {_ICON_FIELDS[i]: normalize_text(t) for i, t in _ICON.findall(card)}
         fields["company"] = _first(r'<span class="fs-5 text-secondary fw-medium">(.*?)</span>', card)
         fields["company_tags"] = [
-            normalize_text(t) for t in re.findall(r'badge badge-job-tag">(.*?)</span>', card, re.DOTALL)
+            normalize_text(t) for t in re.findall(r'badge badge-job-tag[^"]*">(.*?)</span>', card, re.DOTALL)
         ]
         views = _first(r'#eye"></use></svg>(.*?)</span>', card)
         apps = _first(r'#people"></use></svg>(.*?)</span>', card)

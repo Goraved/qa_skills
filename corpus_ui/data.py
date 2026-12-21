@@ -140,7 +140,14 @@ def load(conn) -> dict:
         dedup.company_key(name)
         for (name,) in conn.execute(
             "select distinct payload->>'company' from vacancy_metric_observations where source = 'djinni' "
-            "and payload->'company_tags' ?| array['Продуктова компанія', 'Product']"
+            "and payload->'company_tags' ?| array['Продуктова компанія', 'Product', '🇺🇦 Український продукт']"
+        )
+    } - {None}
+    deftech_keys = {
+        dedup.company_key(name)
+        for (name,) in conn.execute(
+            "select distinct payload->>'company' from vacancy_metric_observations where source = 'djinni' "
+            "and (payload->'company_tags')::text like '%DefTech%'"
         )
     } - {None}
     texts = {
@@ -180,6 +187,7 @@ def load(conn) -> dict:
                 "url": url,
                 "company": company,
                 "company_type": stats.company_type(company, agency == "true", product_keys),
+                "deftech": stats.is_deftech(company, deftech_keys),
                 "group": groups.get((s, e)) or f"{s}:{e}",
                 "levels": sorted(f.levels),
                 "roles": sorted(f.roles),

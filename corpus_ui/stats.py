@@ -81,6 +81,13 @@ _STATE_NAME = re.compile(
     r"|оборонних технологій|^цмтр$|^офіс сталевих$",
     re.IGNORECASE,
 )
+# companies DOU's jobs review of 2026 names as DefTech, or as agencies hiring for the defence sector:
+# https://dou.ua/lenta/articles/jobs-and-trends-2026/
+DEFTECH_KEYS = frozenset(
+    company_key(n)
+    for n in ("Blue-Bird.Tech", "Eleven", "Everstar", "Frontline Robotics", "NDA Recruitment", "The Fourth Law")
+)
+_DEFTECH_NAME = re.compile(r"mil-?tech|def-?tech|мілтех", re.IGNORECASE)
 COMPANY_TYPES = {
     "product": "продуктова",
     "service": "сервісна",
@@ -103,6 +110,15 @@ def company_type(name, agency_flag=False, product_keys=frozenset()):
         return "state"
     key = company_key(name)
     return "service" if key in SERVICE_KEYS else "product" if key in PRODUCT_KEYS or key in product_keys else None
+
+
+def is_deftech(name, deftech_keys=frozenset()):
+    """A mark on top of the company type, only from what a source says: False is "not known to be", not "is not".
+    deftech_keys are companies whose Djinni cards carry the DefTech badge."""
+    if not name or name == "?":
+        return False
+    key = company_key(name)
+    return bool(_DEFTECH_NAME.search(name)) or key in DEFTECH_KEYS or key in deftech_keys
 
 
 def level_from_experience(years):
@@ -548,6 +564,7 @@ def companies(rows, limit=25):
                 "sources": sorted({s for g in gs for s in g["sources"]}),
                 "domain": next((r["domain"] for r in listing if r["domain"]), None),
                 "type": next((r["company_type"] for r in listing if r["company_type"]), None),
+                "deftech": any(r["deftech"] for r in listing),
                 "top": [n for n, _c in skills.most_common(6)],
                 "views": round(median(views)) if views else None,
                 "levels": sorted({lv for g in gs for lv in g["levels"]}),
@@ -961,6 +978,7 @@ def vacancies(rows) -> list[dict]:
                 "url": first("url"),
                 "published": min((r["published"] for r in g if r["published"]), key=_utc, default=None),
                 "company_type": first("company_type"),
+                "deftech": any(r["deftech"] for r in g),
             }
         )
     return out

@@ -486,6 +486,7 @@ def companies():
         "companies.html",
         rows=every[:60],
         total=len(every),
+        rows_deftech=sum(1 for c in every if c["deftech"]),
         typed=sum(1 for c in every if c["type"]),
         hidden=sum(1 for i in stats.group_info(rows).values() if i["company"] != "?" and not i["employer"]),
     )

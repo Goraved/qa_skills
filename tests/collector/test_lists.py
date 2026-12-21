@@ -39,6 +39,14 @@ def count(conn, table):
     return conn.execute(f"select count(*) from {table}").fetchone()[0]
 
 
+def test_djinni_badges_with_a_modifier_class_are_read():
+    badge = '<span class="badge badge-job-tag badge-job-tag--deftech"> 🪖 DefTech </span>'
+    (item,) = parse_djinni_list(
+        djinni_card(1).replace('<div class="job-item__tags">', f'<div class="job-item__tags">{badge}')
+    )
+    assert item.observation["payload"]["company_tags"] == ["🪖 DefTech", "Продуктова компанія"]
+
+
 def test_djinni_card_metrics_and_fields():
     (item,) = parse_djinni_list(djinni_card(11))
     o = item.observation

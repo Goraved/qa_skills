@@ -48,6 +48,7 @@ def row(source, ext, group, **kw):
         "per_day": None,
         "republished": False,
         "company_type": None,
+        "deftech": False,
         "english_text": None,
         "experience_text": None,
         "level_by_experience": None,
@@ -1167,6 +1168,19 @@ def test_company_type_and_who_counts_as_an_employer():
 def test_english_and_experience_read_from_text(text, english, years):
     assert data.english_from_text(text) == english
     assert data.experience_from_text(text) == years
+
+
+def test_deftech_is_a_mark_beside_the_type_and_only_from_a_source():
+    from collector.dedup import company_key
+
+    assert (
+        stats.is_deftech("The Fourth Law")
+        and stats.company_type("The Fourth Law", False, {company_key("The Fourth Law")}) == "product"
+    )
+    assert stats.is_deftech("EVERSTAR | Робота в MilTech") and stats.is_deftech("Acme", {company_key("Acme")})
+    assert not stats.is_deftech("Acme") and not stats.is_deftech("?")
+    (company,) = stats.companies([row("djinni", "1", "1", company="Acme", company_type="product", deftech=True)])
+    assert (company["type"], company["deftech"]) == ("product", True)
 
 
 def test_level_from_experience():

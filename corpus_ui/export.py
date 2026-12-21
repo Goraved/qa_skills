@@ -143,6 +143,7 @@ def listings(conn, rows, start, end, sources):
                 r["english_text"],
                 r["experience_text"],
                 r["level_by_experience"],
+                r["deftech"],
             )
         )
     return cols, out
@@ -274,6 +275,7 @@ COLUMN_NAMES = {
         "english_from_text",
         "experience_years_from_text",
         "level_from_experience",
+        "deftech",
     ],
     "skills": [
         "source",
@@ -418,7 +420,18 @@ def _ai_levels(rows):
 
 def _companies_table(rows):
     return (
-        ["company", "groups", "listings", "sources", "domain", "levels", "top_skills", "median_views", "company_type"],
+        [
+            "company",
+            "groups",
+            "listings",
+            "sources",
+            "domain",
+            "levels",
+            "top_skills",
+            "median_views",
+            "company_type",
+            "deftech",
+        ],
         [
             (
                 c["company"],
@@ -519,6 +532,7 @@ def _vacancies_table(rows):
         "url",
         "published_at",
         "company_type",
+        "deftech",
     ]
     return cols, [
         (
@@ -540,6 +554,7 @@ def _vacancies_table(rows):
             v["url"],
             v["published"],
             v["company_type"],
+            v["deftech"],
         )
         for v in stats.vacancies(rows)
     ]
