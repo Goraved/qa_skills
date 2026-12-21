@@ -39,6 +39,14 @@ def count(conn, table):
     return conn.execute(f"select count(*) from {table}").fetchone()[0]
 
 
+def test_djinni_badges_with_a_modifier_class_are_read():
+    badge = '<span class="badge badge-job-tag badge-job-tag--deftech"> 🪖 DefTech </span>'
+    (item,) = parse_djinni_list(
+        djinni_card(1).replace('<div class="job-item__tags">', f'<div class="job-item__tags">{badge}')
+    )
+    assert item.observation["payload"]["company_tags"] == ["🪖 DefTech", "Продуктова компанія"]
+
+
 def test_djinni_card_metrics_and_fields():
     (item,) = parse_djinni_list(djinni_card(11))
     o = item.observation
@@ -172,6 +180,12 @@ def test_djinni_list_pages_chain_only_while_page_is_full(conn):
     run_once(conn, f, [p1, p2, p3])
     assert f.calls == [p1.url, p2.url]  # page 2 was not full, so page 3 never ran
     assert count(conn, "listings") == 3
+
+
+def test_djinni_hardware_qa_category_is_read_by_feed_and_by_list():
+    urls = {q.query_id: q.url for q in config.QUERIES}
+    for query_id in ("djinni:qa-hardware", "djinni_list:qa-hardware:p1"):
+        assert "primary_keyword=QA%20Hardware%20%2F%20Embedded" in urls[query_id]
 
 
 def test_djinni_list_pages_are_asked_and_accepted_in_ukrainian_only():

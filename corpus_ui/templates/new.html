@@ -1,10 +1,11 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% from "_m.html" import widened_note with context %}
 {% block title %}Що нового{% endblock title %}
 {% block filters %}{% endblock filters %}
 {% block head %}<h1>Що нового за добу</h1>
 <p class="lede">Порівняння з тим, що було добу раніше; перший збір корпусу новим не вважається.</p>{% endblock head %}
 {% block actions %}<a class="btn small" href="/new.json{{ qs() }}">Те саме одним файлом (JSON)</a>{% endblock actions %}
 {% block body %}
+{{ widened_note() }}
 <p class="small mut">Останній запуск по джерелах: {% for src, st in coverage.items() %}{{ src }} ({% for k, n in st.items() %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}){{ '; ' if not loop.last }}{% else %}немає даних{% endfor %}. Де є saturated чи failed, джерело прочитане не повністю, тож «не бачили» ще не означає «закрита».</p>
 {% for title, key, rows in groups %}
 <h2>{{ title }} ({{ rows|length }})</h2>

@@ -13,6 +13,8 @@ STRONG_QA_TITLE = re.compile(
 )
 # robota.ua carries the platform's own dummy postings ("Junior for test3"); they stay stored but are not vacancies
 DUMMY_TITLE = re.compile(r"\bfor test\d+\b", re.IGNORECASE)
+# queries added after the corpus began: the jump in counts on that day is wider coverage, not the market
+ADDED_QUERIES = {"djinni%:qa-hardware%": "категорія Djinni «QA Hardware / Embedded»"}
 _USD = re.compile(r"\$\s?(\d[\d\s,]*)(?:\s*[–-]\s*\$?\s*(\d[\d\s,]*))?")
 
 
@@ -138,7 +140,14 @@ def load(conn) -> dict:
         dedup.company_key(name)
         for (name,) in conn.execute(
             "select distinct payload->>'company' from vacancy_metric_observations where source = 'djinni' "
-            "and payload->'company_tags' ?| array['Продуктова компанія', 'Product']"
+            "and payload->'company_tags' ?| array['Продуктова компанія', 'Product', '🇺🇦 Український продукт']"
+        )
+    } - {None}
+    deftech_keys = {
+        dedup.company_key(name)
+        for (name,) in conn.execute(
+            "select distinct payload->>'company' from vacancy_metric_observations where source = 'djinni' "
+            "and (payload->'company_tags')::text like '%DefTech%'"
         )
     } - {None}
     texts = {
@@ -162,7 +171,7 @@ def load(conn) -> dict:
         payload = payload or {}
         sk = skills.get((s, e), {})
         city, agency = robota.get(e, (None, None)) if s == "robota" else (None, None)
-        company = f.company_name or f.company or "?"
+        company = dedup.canonical_name(f.company_name or f.company) or "?"
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
         # what the source states in its own field stays apart from what is only read out of the text
         text = choose_text(*texts[(s, e)])[0] if (s, e) in texts else ""
@@ -178,6 +187,7 @@ def load(conn) -> dict:
                 "url": url,
                 "company": company,
                 "company_type": stats.company_type(company, agency == "true", product_keys),
+                "deftech": stats.is_deftech(company, deftech_keys),
                 "group": groups.get((s, e)) or f"{s}:{e}",
                 "levels": sorted(f.levels),
                 "roles": sorted(f.roles),
@@ -214,8 +224,17 @@ def load(conn) -> dict:
         "select sq.source, q.coverage_status, count(*) from query_runs q join source_queries sq using (query_id) "
         "where q.run_id = (select max(run_id) from collection_runs where status = 'ok') group by 1, 2 order by 1, 2"
     ).fetchall()
+    widened = [
+        (since, what)
+        for pattern, what in ADDED_QUERIES.items()
+        for (since,) in conn.execute(
+            "select min(requested_at) from query_runs where query_id like %s and response_count > 0", (pattern,)
+        )
+        if since
+    ]
     return {
         "rows": rows,
+        "widened": widened,
         "coverage": coverage,
         "storage": storage.status(conn),
         "match": conn.execute(

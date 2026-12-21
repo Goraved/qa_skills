@@ -1,7 +1,7 @@
-{% extends "base.html" %}{% from "_m.html" import bars, csv with context %}
+{% extends "base.html" %}{% from "_m.html" import bars, benchmarks_block, csv with context %}
 {% block title %}AI у вакансіях{% endblock title %}
 {% block head %}<h1>AI у вакансіях</h1>
-<p class="lede">AI-інструменти чи тестування AI згадано в <b>{{ a.uses }}</b> із {{ a.total }} вакансій ({{ a.uses_pct|uk }}%). Лише слово «AI» без інструментів — {{ a.mention_pct|uk }}%.</p>{% endblock head %}
+<p class="lede">AI-інструменти чи тестування AI згадано в <b>{{ a.uses }}</b> із {{ a.total }} вакансій ({{ a.uses_pct|uk }}%). Інструменти (ChatGPT, Copilot, Claude тощо) — {{ a.tool_pct|uk }}%, тестування AI-продуктів (LLM, RAG тощо) — {{ a.build_pct|uk }}%. Лише слово «AI» без інструментів — {{ a.mention_pct|uk }}%.</p>{% endblock head %}
 {% block actions %}{{ csv('ai_levels') }}{% endblock actions %}
 {% block body %}
 {% if not a.total %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
@@ -18,4 +18,5 @@
 <h2>Приклади з розділу «вимоги»</h2>
 {% if a.examples %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Приклади"><table><thead><tr><th scope="col">Вакансія</th><th scope="col">Навичка</th><th scope="col">Контекст</th></tr></thead>
 <tbody>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}{{ qs() }}">{{ e.title[:60] }}</a><div class="small mut">{{ e.company }}</div></td><td><span class="tag">{{ e.skill }}</span></td><td class="small mut">{{ e.evidence }}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<p class="empty">У розділі «вимоги» AI не знайдено.</p>{% endif %}{% endif %}{% endblock body %}
+{% else %}<p class="empty">У розділі «вимоги» AI не знайдено.</p>{% endif %}{% endif %}
+{{ benchmarks_block('ai') }}{% endblock body %}

@@ -1,10 +1,12 @@
 """Aggregations over the listing dicts from data.load(). Pure functions: every share names its denominator."""
 
+import csv
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from itertools import combinations
 from math import sqrt
+from pathlib import Path
 from statistics import median
 
 from collector.dedup import company_key
@@ -23,6 +25,35 @@ def age_days(published, now):
     return max(0, (_utc(now).date() - _utc(published).date()).days) if published else None
 
 
+# figures published by others, quoted beside ours: (what, value, period, source). Platform-wide monthly means and
+# whole-market counts; never comparable one-to-one with this corpus
+_DJINNI_2026 = ("Djinni", "https://blog.djinni.co/post/it-job-market-2026")
+_DOU_JOBS_2026 = ("DOU", "https://dou.ua/lenta/articles/jobs-and-trends-2026/")
+BENCHMARKS = {
+    "competition": (
+        ("Відгуків на вакансію в середньому, QA Manual", "77,9 (рік тому 33,7)", "листопад 2026", _DJINNI_2026),
+        ("Відгуків на вакансію в середньому, QA Automation", "40,4 (рік тому 13,0)", "листопад 2026", _DJINNI_2026),
+        ("Відгуків на вакансію в середньому, QA Hardware / Embedded", "7,1", "листопад 2026", _DJINNI_2026),
+        (
+            "Вакансій онлайн за рік, QA / QA Automation",
+            "−73% / −47% (частину падіння QA дає виділення QA Hardware / Embedded у травні 2026)",
+            "листопад 2026 проти листопада 2025",
+            _DJINNI_2026,
+        ),
+        ("Відгуків на вакансію, усі напрями: DOU / з них DefTech", "39,6 / 12,6", "листопад 2026", _DOU_JOBS_2026),
+    ),
+    "ai": (
+        ("Вакансії, що згадують AI-інструменти (усі напрями)", "близько 24%", "2026", _DJINNI_2026),
+        ("Вакансії зі створення AI-продуктів: LLM, RAG, агенти (усі напрями)", "близько 10%", "2026", _DJINNI_2026),
+    ),
+}
+
+# companies looked up one by one, each with a source; a decision here outranks the automatic signals below.
+# An empty cell means "not established" and leaves the signals to speak
+REVIEWED_FILE = Path(__file__).with_name("company_types.csv")
+with REVIEWED_FILE.open(encoding="utf-8", newline="") as _f:
+    _REVIEWED = {company_key(r["company"]): r for r in csv.DictReader(_f)}
+
 # outsourcing, outstaffing and testing-service firms known well enough to be listed by hand; the rest stay unknown
 SERVICE_KEYS = frozenset(
     company_key(n)
@@ -34,10 +65,46 @@ SERVICE_KEYS = frozenset(
         "Techery", "TestMatick", "UST Ukraine",
     )
 )  # fmt: skip
-# by name only; military recruiting centres are written in Ukrainian and stay employers
-_AGENCY_NAME = re.compile(r"recruit|staffing|talent|talanovyti|agency", re.IGNORECASE)
+# product and hybrid companies named as such in DOU's reviews of 2026 (the top-50 ranking also counts the IT
+# departments of non-IT companies): https://dou.ua/lenta/articles/top-product-companies-winter-2026/ and
+# https://dou.ua/lenta/articles/jobs-and-trends-2026/ (NovaPay: .../top-product-companies-winter-2025/)
+PRODUCT_KEYS = frozenset(
+    company_key(n)
+    for n in (
+        "Ajax Systems", "BetterMe", "Boosta", "DVL Group", "Evoplay", "FRACTAL", "Genesis", "Headway", "Headway Inc",
+        "Infineon Technologies", "JustMarkets", "JustMarkets Tech", "King Group", "Kyivstar.Tech", "MHP", "mono",
+        "Nova Digital", "NovaPay", "ROZETKA", "SharksCode", "SKELAR", "Solidgate", "TemaBit", "Uklon", "United Tech",
+        "Universe", "Аврора", "Сільпо",
+    )
+)  # fmt: skip
+# by name only; military recruiting centres are written in Ukrainian and stay employers. Everstar and Eleven are
+# recruiting agencies for the defence sector according to DOU's jobs review of 2026
+_AGENCY_NAME = re.compile(r"recruit|staffing|talent|talanovyti|agency|\beverstar\b|^eleven$", re.IGNORECASE)
 _HIDDEN_NAME = re.compile(r"\bnda\b|анонім|аноним", re.IGNORECASE)
-COMPANY_TYPES = {"product": "продуктова", "service": "сервісна", "agency": "агенція", "hidden": "прихована (NDA)"}
+# military units, recruiting centres and state or municipal bodies: employers, but neither product nor service.
+# The last two names say nothing by themselves; their vacancy texts describe military service
+_STATE_NAME = re.compile(
+    r"бригад|батальйон|корпус|\bошб\b|\bброп\b|\bнгу\b|\bзсу\b|\bсбс\b|\bбпс\b|\bтцк\b|військ|міністерств|комплектування"
+    r"|рекрутинг\w* центр|центр\w* рекрутингу|спеціальний центр|сил безпілотних|\bгіоц\b|суспільна телерадіо"
+    r"|оборонних технологій|^цмтр$|^офіс сталевих$",
+    re.IGNORECASE,
+)
+# companies DOU's jobs review of 2026 names as DefTech, or as agencies hiring for the defence sector:
+# https://dou.ua/lenta/articles/jobs-and-trends-2026/
+DEFTECH_KEYS = frozenset(
+    company_key(n)
+    for n in ("Blue-Bird.Tech", "Eleven", "Everstar", "Frontline Robotics", "NDA Recruitment", "The Fourth Law")
+)
+_DEFTECH_NAME = re.compile(r"mil-?tech|def-?tech|мілтех", re.IGNORECASE)
+COMPANY_TYPES = {
+    "product": "продуктова",
+    "service": "сервісна",
+    "hybrid": "продукт і послуги",
+    "inhouse": "внутрішнє ІТ",
+    "state": "військо / держава",
+    "agency": "агенція",
+    "hidden": "прихована (NDA)",
+}
 NOT_EMPLOYERS = ("agency", "hidden")
 
 
@@ -45,12 +112,27 @@ def company_type(name, agency_flag=False, product_keys=frozenset()):
     """agency_flag is robota.ua's own mark; product_keys are companies Djinni tags as product companies."""
     if not name or name == "?":
         return None
+    if reviewed := _REVIEWED.get(company_key(name), {}).get("type"):
+        return reviewed
     if agency_flag or _AGENCY_NAME.search(name):
         return "agency"
     if _HIDDEN_NAME.search(name):
         return "hidden"
+    if _STATE_NAME.search(name):
+        return "state"
     key = company_key(name)
-    return "service" if key in SERVICE_KEYS else "product" if key in product_keys else None
+    return "service" if key in SERVICE_KEYS else "product" if key in PRODUCT_KEYS or key in product_keys else None
+
+
+def is_deftech(name, deftech_keys=frozenset()):
+    """A mark on top of the company type, only from what a source says: False is "not known to be", not "is not".
+    deftech_keys are companies whose Djinni cards carry the DefTech badge."""
+    if not name or name == "?":
+        return False
+    key = company_key(name)
+    # the reviewed list only adds: its "no" means nothing was found, which a badge or a name may still answer
+    reviewed = _REVIEWED.get(key, {}).get("deftech") == "yes"
+    return reviewed or bool(_DEFTECH_NAME.search(name)) or key in DEFTECH_KEYS or key in deftech_keys
 
 
 def level_from_experience(years):
@@ -447,6 +529,7 @@ def ai(rows):
     tools = Counter(
         n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in AI_CATS + ("ml", "ai_mention")
     )
+    of_cat = lambda c: sum(1 for g in info.values() if any(cat == c for cat, _s in g["skills"].values()))
     examples = []
     for r in rows:
         for name, (cat, section, evidence) in r["skills"].items():
@@ -466,6 +549,8 @@ def ai(rows):
         "uses": sum(1 for g in info.values() if uses(g)),
         "uses_pct": pct(sum(1 for g in info.values() if uses(g)), total),
         "mention_pct": pct(sum(1 for g in info.values() if "AI mention" in g["skills"]), total),
+        "tool_pct": pct(of_cat("ai_usage"), total),
+        "build_pct": pct(of_cat("ai_testing"), total),
         "levels": levels,
         "by_source": by_source,
         "by_domain": by_domain,
@@ -493,6 +578,7 @@ def companies(rows, limit=25):
                 "sources": sorted({s for g in gs for s in g["sources"]}),
                 "domain": next((r["domain"] for r in listing if r["domain"]), None),
                 "type": next((r["company_type"] for r in listing if r["company_type"]), None),
+                "deftech": any(r["deftech"] for r in listing),
                 "top": [n for n, _c in skills.most_common(6)],
                 "views": round(median(views)) if views else None,
                 "levels": sorted({lv for g in gs for lv in g["levels"]}),
@@ -906,6 +992,7 @@ def vacancies(rows) -> list[dict]:
                 "url": first("url"),
                 "published": min((r["published"] for r in g if r["published"]), key=_utc, default=None),
                 "company_type": first("company_type"),
+                "deftech": any(r["deftech"] for r in g),
             }
         )
     return out

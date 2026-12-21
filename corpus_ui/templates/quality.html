@@ -1,9 +1,9 @@
-{% extends "base.html" %}{% from "_m.html" import csv with context %}
+{% extends "base.html" %}{% from "_m.html" import csv, widened_note with context %}
 {% block title %}Якість даних{% endblock title %}
 {% block head %}<h1>Якість даних</h1>
 <p class="lede">Наскільки заповнені поля й чи збір дійшов до кінця. Відсотки — частка оголошень джерела у вибірці.</p>{% endblock head %}
 {% block actions %}{{ csv('quality') }}{% endblock actions %}
-{% block body %}
+{% block body %}{{ widened_note() }}
 {% if not q.per_source %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Заповненість полів"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col" class="n">Оголошень</th><th scope="col" class="n">Компанія</th><th scope="col" class="n">Рівень у назві</th><th scope="col" class="n">Зарплата</th><th scope="col" class="n">Навички</th><th scope="col" class="n">Навичок у середньому</th><th scope="col" data-nosort>Джерело тексту</th><th scope="col" data-nosort>Перше / останнє бачення</th></tr></thead>
 <tbody>{% for s in q.per_source %}<tr><td>{{ s.source }}</td><td class="n">{{ s.n }}</td><td class="n">{{ s.company|uk }}%</td><td class="n">{{ s.level|uk }}%</td><td class="n">{{ s.salary|uk }}%</td><td class="n">{{ s.skills|uk }}%</td><td class="n">{{ s.avg_skills|uk }}</td>
