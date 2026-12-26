@@ -396,9 +396,18 @@ def count(conn, name, corpus_rows, start, end, sources, qa_keys=None):
 # ------------------------------------------------- the tables shown on the analytics pages, one CSV each
 def _skills_table(rows):
     t = stats.skill_table(rows)
-    cols = ["skill", "category", "groups", "pct_of_groups", *stats.SOURCES]
+    cols = ["skill", "category", "groups", "pct_of_groups", *stats.SOURCES, "required", "nice_to_have", "unclear"]
     return cols, [
-        (r["skill"], r["category"], r["groups"], r["pct"], *(r["by_source"].get(s, 0) for s in stats.SOURCES))
+        (
+            r["skill"],
+            r["category"],
+            r["groups"],
+            r["pct"],
+            *(r["by_source"].get(s, 0) for s in stats.SOURCES),
+            r["required"],
+            r["nice"],
+            r["unclear"],
+        )
         for r in t["rows"]
     ]
 
@@ -558,6 +567,7 @@ def _market_table(rows):
     out = []
     for dim in ("levels", "roles", "companies", "work_format", "domain", "experience", "english"):
         out += [(dim, x["name"], x["n"], x["pct"]) for x in m[dim]]
+    out += [("role", x["name"], x["n"], x["pct"]) for x in m["role"]["rows"]]
     return ["dimension", "name", "count", "pct"], out
 
 
@@ -625,6 +635,10 @@ def _vacancies_table(rows):
         "published_at",
         "company_type",
         "deftech",
+        "role",
+        "role_source",
+        "required_skills",
+        "nice_skills",
     ]
     return cols, [
         (
@@ -647,6 +661,10 @@ def _vacancies_table(rows):
             v["published"],
             v["company_type"],
             v["deftech"] or None,
+            v["role"],
+            v["role_source"],
+            v["required_skills"],
+            v["nice_skills"],
         )
         for v in stats.vacancies(rows)
     ]
@@ -659,6 +677,17 @@ def _timeline_table(rows):
 
 def _skill_trend_table(rows):
     return ["day", "skill", "groups", "active_groups", "pct_of_groups"], stats.skill_trend(rows)
+
+
+def _skill_history_table(rows):
+    h = stats.skill_history(rows)
+    out = []
+    for name, counts in {"AI at work": h["ai"], **h["skills"]}.items():
+        out += [
+            (day, h["unit"], name, n, of, stats.pct(n, of))
+            for day, n, of in zip(h["days"], counts, h["total"], strict=True)
+        ]
+    return ["period_start", "unit", "skill", "groups", "active_groups", "pct_of_groups"], out
 
 
 def insights(rows, series=(), ai=None) -> list[dict]:
@@ -675,9 +704,10 @@ def insights(rows, series=(), ai=None) -> list[dict]:
 TABLE_ABOUT = {
     "vacancies": "Один рядок на вакансію без дублів: компанія, рівні, місто, зарплата, навички. Найзручніше для зведених таблиць.",
     "skill_trend": "День × навичка: у скількох активних вакансіях вона була. Для графіків динаміки.",
+    "skill_history": "Навички в часі без джерел, доданих пізніше: за повними днями, а щойно їх набереться 4 — за повними тижнями. Для порівняння в часі беріть цю таблицю, а не skill_trend.",
     "timeline": "Нові та активні оголошення за днями.",
     "insights": "Висновки про вакансії, ринок і AI. Коли value — зміна за рік (зі знаком), numerator і denominator — вакансій тепер і рік тому.",
-    "skills": "Навички та частка вакансій, із розбивкою за сайтами.",
+    "skills": "Навички та частка вакансій: за сайтами, а також скільки вакансій їх вимагає і скільки називає плюсом.",
     "levels": "Навичка × рівень.",
     "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
     "stack_languages": "Фреймворк: лише JS/TS, лише Python, обидві, інша мова, жодної. Без перетинів.",
@@ -690,13 +720,14 @@ TABLE_ABOUT = {
     "qa_fit": "Djinni, QA Manual і QA Automation: кандидати, вакансії й відгуки за досвідом і форматом роботи.",
     "companies": "Роботодавці (без агенцій і NDA): тип, кількість вакансій і головні навички.",
     "competition": "Перегляди й відгуки Djinni за зрізами.",
-    "market": "Рівні, ролі, компанії та поля Djinni.",
+    "market": "Рівні, ролі (roles — з назви, role — з назви або тексту), компанії та поля Djinni.",
     "quality": "Повнота даних за джерелами.",
 }
 
 TABLES = {
     "vacancies": _vacancies_table,
     "skill_trend": _skill_trend_table,
+    "skill_history": _skill_history_table,
     "timeline": _timeline_table,
     "insights": _insights_table,
     "skills": _skills_table,

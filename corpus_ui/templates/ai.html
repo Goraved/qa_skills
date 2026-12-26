@@ -51,7 +51,7 @@
 <p>На всьому DOU вакансій з досвідом до року {{ y.junior.pct|signed }}, а всіх вакансій {{ y.market.all.pct|signed }}: частка початківців була {{ y.junior.share[1]|uk }}%, стала {{ y.junior.share[0]|uk }}%. Серед QA вона була {{ y.junior.qa_share[1]|uk }}%, стала {{ y.junior.qa_share[0]|uk }}%.</p>{% endif %}{% endif %}
 <h2>Приклади з текстів</h2>
 {% if a.examples %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Приклади"><table><thead><tr><th scope="col">Вакансія</th><th scope="col">Роль AI</th><th scope="col">Фрагмент</th></tr></thead>
-<tbody>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}{{ qs() }}">{{ e.title[:60] }}</a><div class="small mut">{{ e.company }}</div></td><td>{{ roles[e.flag] }}</td><td class="small mut">…{{ e.evidence }}…</td></tr>{% endfor %}</tbody></table></div>
+<tbody>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}{{ qs() }}">{{ e.title|truncate(60, False, '…', 0) }}</a><div class="small mut">{{ e.company }}</div></td><td>{{ roles[e.flag] }}</td><td class="small mut">…{{ e.evidence }}…</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty">У цій вибірці немає вакансій, де просять AI.</p>{% endif %}
 <section class="panel mt5" aria-labelledby="h-q"><h2 id="h-q">Наскільки цьому можна вірити</h2>
 <ul>

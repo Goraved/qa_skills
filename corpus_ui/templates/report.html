@@ -6,7 +6,7 @@
 {% block body %}
 
 <div class="panel"><p class="mb3">Період: <b>{{ period }}</b>. У звіт потрапить <b>{{ n }}</b> оголошень, <b>{{ groups }}</b> вакансій після дедуплікації.</p>
-{% if n %}<a class="btn primary" href="/report.pdf?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{%- for s in chosen -%}&source={{ s }}{%- endfor -%}" download>Сформувати й завантажити PDF</a>
+{% if n %}<a class="btn primary" href="/report.pdf?from={{ from_ }}&to={{ to_ }}&scope={{ scope }}{% if type_ %}&type={{ type_ }}{% endif %}{% if no_deftech %}&deftech=no{% endif %}{%- for s in chosen -%}&source={{ s }}{%- endfor -%}" download>Сформувати й завантажити PDF</a>
 {% else %}<p class="empty m0">За цей період немає оголошень. Змініть період або вибірку.</p>{% endif %}</div>
 <h2>Що буде у звіті</h2>
 <ol><li>Головне про ринок: ранжовані висновки з числом і знаменником. Висновок не показується, якщо вибірка замала.</li>

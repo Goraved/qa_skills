@@ -1,6 +1,8 @@
 """Loads the corpus from Postgres into plain dicts (one per listing) for the pages; aggregation lives in stats.py."""
 
+import html
 import re
+from datetime import UTC, datetime
 
 from collector import dedup, storage
 from collector.skills import choose_text
@@ -185,12 +187,16 @@ def load(conn) -> dict:
         )
     } - {None}
     full = texts(conn)
-    published, source_date = {}, {}
+    published, source_date, now = {}, {}, datetime.now(UTC)
     rows = []
-    for s, e, title, url, first, last, pub, raw_date in conn.execute(
-        "select source, external_id, title, url, first_seen_at, last_seen_at, published_at, source_date_raw "
-        "from listings order by source, external_id"
+    for s, e, title, url, first, last, pub, raw_date, added in conn.execute(
+        "select source, external_id, title, url, first_seen_at, last_seen_at, published_at, source_date_raw, "
+        "coalesce(first_query_id like any(%s), false) from listings order by source, external_id",
+        (list(ADDED_QUERIES),),
     ):
+        if stats.standing(s, pub, now):
+            continue
+        title = html.unescape(title or "").replace("\xa0", " ")  # some feeds escape twice
         published[(s, e)], source_date[(s, e)] = pub, raw_date
         f = facts[(s, e)]
         views, apps, window, level, payload, observed = obs.get((s, e), (None,) * 6)
@@ -225,6 +231,7 @@ def load(conn) -> dict:
                 "source_date_raw": source_date.get((s, e)),
                 "first_seen": first,
                 "last_seen": last,
+                "added": added,  # found by a query that came later than the corpus, see ADDED_QUERIES
                 "qa_like": bool(QA_TITLE.search(title or ""))
                 and not DUMMY_TITLE.search(title or "")
                 and (len(sk) >= 2 or (analysed.get((s, e)) == "snippet" and bool(STRONG_QA_TITLE.search(title or "")))),
@@ -249,7 +256,10 @@ def load(conn) -> dict:
         )
     coverage = conn.execute(
         "select sq.source, q.coverage_status, count(*) from query_runs q join source_queries sq using (query_id) "
-        "where q.run_id = (select max(run_id) from collection_runs where status = 'ok') group by 1, 2 order by 1, 2"
+        # of each source the last run that asked it: the ATS dataset is read once a day, the others at every run
+        "where (sq.source, q.run_id) in (select s.source, max(r.run_id) from query_runs r join source_queries s "
+        "using (query_id) join collection_runs c using (run_id) where c.status = 'ok' group by 1) "
+        "group by 1, 2 order by 1, 2"
     ).fetchall()
     widened = [
         (since, what)

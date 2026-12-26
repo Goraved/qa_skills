@@ -34,13 +34,30 @@
   /* ---------- theme: stored choice, otherwise the OS preference (CSS light-dark) ---------- */
   const themeBtn = $("#theme");
   const current = () => root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  const paintTheme = () => { if (themeBtn) themeBtn.textContent = current() === "dark" ? "Світла тема" : "Темна тема"; };
+  const bars = $$('meta[name="theme-color"]'), barColors = bars.map((m) => m.content); /* light, dark */
+  const paintTheme = () => {
+    /* the phone's status bar follows the theme chosen here, not only the system's */
+    if (root.dataset.theme) bars.forEach((m) => (m.content = barColors[Number(current() === "dark")]));
+    if (themeBtn) themeBtn.textContent = current() === "dark" ? "Світла тема" : "Темна тема";
+  };
   paintTheme();
   themeBtn?.addEventListener("click", () => {
     const next = current() === "dark" ? "light" : "dark";
     root.dataset.theme = next;
     try { localStorage.setItem("theme", next); } catch (e) { /* private mode: the choice just is not kept */ }
     paintTheme();
+  });
+
+  /* ---------- installed on a phone (public/sw.js) ---------- */
+  navigator.serviceWorker?.register("/sw.js").catch(() => {}); /* without it the site works, only not offline */
+  const offline = () => toast("Немає мережі: показуємо збережені сторінки. Дата даних — під заголовком.");
+  if (!navigator.onLine) offline();
+  addEventListener("offline", offline);
+  /* an app is reopened days later without a reload and has no reload button */
+  let hiddenAt = 0;
+  d.addEventListener("visibilitychange", () => {
+    if (d.hidden) hiddenAt = Date.now();
+    else if (matchMedia("(display-mode: standalone)").matches && Date.now() - hiddenAt > 30 * 60000) go(location.href, { push: false, stay: true });
   });
 
   /* ---------- mobile menu ---------- */
@@ -244,6 +261,7 @@
     const input = e.target, form = input.form;
     if (!form || !("auto" in form.dataset) || input.type === "search" || input.type === "number") return;
     if (input.type === "date" && input.value && input.value < "2020") return; /* the year is still being typed */
+    if (input.name === "by") form.elements.v.selectedIndex = -1; /* the value belonged to the old kind of segment */
     form.requestSubmit();
   });
   let typing;
@@ -413,7 +431,7 @@
     const data = JSON.parse(tl.nextElementSibling.textContent);
     const series = JSON.parse(tl.dataset.series);
     if (data.days.length < 2) {
-      tl.append(html("p", { className: "empty", textContent: `Історії ${data.days.length} ${data.days.length === 1 ? "день" : "днів"}: лінія тренду з'явиться, коли збір накопичить щонайменше два дні.` }));
+      tl.append(html("p", { className: "empty", textContent: "Історії поки замало: лінія з'явиться, коли набереться щонайменше два повні періоди." }));
       return;
     }
     const colors = ["var(--acc)", "var(--hot)", "var(--warn)", "var(--ok)"];

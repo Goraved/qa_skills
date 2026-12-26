@@ -3,7 +3,7 @@
 import csv
 import re
 from collections import Counter, defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, timedelta
 from itertools import combinations
 from math import sqrt
 from pathlib import Path
@@ -206,9 +206,22 @@ def group_values(rows):
 BACKFILL = timedelta(hours=12)
 
 
-def backfill_end(rows):
-    """Listings first seen before this came with the first collection: we do not know how long they had been there."""
-    return min((_utc(r["first_seen"]) for r in rows), default=datetime.min.replace(tzinfo=UTC)) + BACKFILL
+STANDING = timedelta(days=365)
+
+
+def standing(source, published, now) -> bool:
+    """An employer's own career page may keep one posting open for years (the oldest is of 2017): it is a standing
+    invitation, not demand of today. The sites close theirs by themselves."""
+    return source == "ats" and published is not None and _utc(now) - _utc(published) > STANDING
+
+
+def backfill_end(rows) -> dict:
+    """{source: the end of its first collection}. What came with it has been there for an unknown time, also when the
+    source was added long after the others."""
+    first = {}
+    for r in rows:
+        first[r["source"]] = min(first.get(r["source"], _utc(r["first_seen"])), _utc(r["first_seen"]))
+    return {source: at + BACKFILL for source, at in first.items()}
 
 
 def by_date(rows, start):
@@ -218,22 +231,30 @@ def by_date(rows, start):
     """
 
     def key(r):
-        known = r["published"] or (r["first_seen"] if _utc(r["first_seen"]) > start else None)
+        known = r["published"] or (r["first_seen"] if _utc(r["first_seen"]) > start[r["source"]] else None)
         return (known is not None, _utc(known or r["first_seen"]))
 
     return sorted(rows, key=key, reverse=True)
 
 
-def changes(rows, as_of, hours=24):
+def changes(rows, as_of, hours=24, start=None):
     """What the day before `as_of` (the last successful run) brought and took away.
 
     new: first seen in that day and published in it or shortly before, or with no publication date
     older: first seen in that day, published earlier (we only now reached it)
-    gone: seen in the day before that one and not since, while its source was seen again later
+    again: a new listing of a vacancy we already had, posted anew or on one more site
+    gone: seen in the day before that one and not since on any site, while its source was seen again later
+
+    new and older hold one listing per vacancy.
     """
     since = _utc(as_of) - timedelta(hours=hours)
-    start = backfill_end(rows)
-    seen_first = [r for r in rows if _utc(r["first_seen"]) > max(since, start)]
+    start = start or backfill_end(rows)
+    arrived = lambda r: _utc(r["first_seen"]) > max(since, start[r["source"]])
+    known = {r["group"] for r in rows if not arrived(r)}
+    alive = {r["group"] for r in rows if _utc(r["last_seen"]) >= since}
+    # of several listings of one vacancy the earliest dated one says how old it is
+    dated = sorted(rows, key=lambda r: (r["published"] is None, _utc(r["published"] or r["first_seen"])), reverse=True)
+    seen_first = list({r["group"]: r for r in dated if arrived(r) and r["group"] not in known}.values())
     fresh = lambda r: not r["published"] or _utc(r["published"]) >= since - timedelta(days=2)
     # a source that was not read since (failed, or read once a day) says nothing about its vacancies being closed
     sighted = {}
@@ -243,11 +264,13 @@ def changes(rows, as_of, hours=24):
         "since": since,
         "new": [r for r in seen_first if fresh(r)],
         "older": [r for r in seen_first if not fresh(r)],
+        "again": [r for r in rows if arrived(r) and r["group"] in known],
         "gone": [
             r
             for r in rows
             if since - timedelta(hours=hours) <= _utc(r["last_seen"]) < since
             and _utc(r["last_seen"]) < sighted[r["source"]]
+            and r["group"] not in alive
         ],
     }
 
@@ -264,6 +287,28 @@ def filter_period(rows, start=None, end=None):
 
 def in_scope(rows, qa_only=True):
     return [r for r in rows if r["qa_like"]] if qa_only else list(rows)
+
+
+def group_type(g):
+    """The type of a vacancy's company. An agency repeating an employer's vacancy does not hide who the employer is."""
+    types = [r["company_type"] for r in g if r["company_type"]]
+    return next((t for t in types if t not in NOT_EMPLOYERS), types[0] if types else None)
+
+
+UNKNOWN_TYPE = "unknown"
+
+
+def of_type(rows, kind="", no_deftech=False):
+    """Whole vacancies whose company is of this type; `no_deftech` drops those with the defence mark and the military."""
+    if not kind and not no_deftech:
+        return rows
+    keep = {
+        gid
+        for gid, g in by_group(rows).items()
+        if (not kind or (group_type(g) or UNKNOWN_TYPE) == kind)
+        and not (no_deftech and (group_type(g) == "state" or any(r["deftech"] for r in g)))
+    }
+    return [r for r in rows if r["group"] in keep]
 
 
 def by_group(rows):
@@ -300,22 +345,40 @@ def overview(rows):
     return {"listings": len(rows), "groups": len(groups), "cross_groups": cross, "per_source": per_source}
 
 
+def demand(sections) -> str:
+    """How a vacancy asks for a skill, from the parts of the text that name it. A part we could not tell stays unclear."""
+    if set(sections) & {"requirements", "responsibilities", "title"}:
+        return "required"
+    return "nice" if "nice_to_have" in sections else "unclear"
+
+
 def skill_table(rows, category=None):
     groups = by_group(rows)
     total = len(groups)
     names = {}
-    per_group, per_source = Counter(), defaultdict(Counter)
+    per_group, per_source, asked = Counter(), defaultdict(Counter), defaultdict(Counter)
     for g in groups.values():
-        present = {}
+        present, parts = {}, defaultdict(set)
         for r in g:
             for name, (cat, _sec, _ev) in r["skills"].items():
                 present[name] = cat
                 per_source[name][r["source"]] += 1
+                parts[name].update(r["sections"].get(name, ()))
         for name, cat in present.items():
+            asked[name][demand(parts[name])] += 1
             per_group[name] += 1
             names[name] = cat
     out = [
-        {"skill": n, "category": names[n], "groups": c, "pct": pct(c, total), "by_source": dict(per_source[n])}
+        {
+            "skill": n,
+            "category": names[n],
+            "groups": c,
+            "pct": pct(c, total),
+            "by_source": dict(per_source[n]),
+            **{k: asked[n][k] for k in ("required", "nice", "unclear")},
+            "required_pct": pct(asked[n]["required"], c),
+            "nice_pct": pct(asked[n]["nice"], c),
+        }
         for n, c in per_group.most_common()
         if category in (None, "", names[n])
     ]
@@ -352,8 +415,14 @@ def market(rows):
     # Djinni facts come from list cards: only groups with a Djinni listing have them
     dj = {k: [r for r in rows if r["source"] == "djinni"] for k in ("rows",)}["rows"]
 
-    def djc(field):
-        return Counter(r[field] for r in dj if r[field])
+    def djc(field, limit=12, scale=None):
+        """Shares of all Djinni listings, those that do not state the field in the last row; `scale` = natural order."""
+        found = table(Counter(r[field] for r in dj if r[field]), len(dj), limit)
+        silent = sum(1 for r in dj if not r[field])
+        rest = [{"name": "не вказано", "n": silent, "pct": pct(silent, len(dj))}] if silent else []
+        return (sorted(found, key=lambda x: scale(x["name"])) if scale else found) + rest
+
+    years = lambda name: float(m[0]) if (m := re.search(r"\d+(\.\d+)?", name)) else 0.0
 
     salary = []
     for lvl in list(LEVEL_NAMES) + [None]:
@@ -383,11 +452,12 @@ def market(rows):
         "total": total,
         "levels": table(level, total),
         "roles": table(role, total),
+        "role": role_table(group_info(rows)),
         "companies": table(companies, total, 15),
-        "work_format": table(djc("work_format"), len(dj)),
-        "domain": table(djc("domain"), len(dj), 15),
-        "experience": table(djc("experience"), len(dj)),
-        "english": table(djc("english"), len(dj)),
+        "work_format": djc("work_format"),
+        "domain": djc("domain", 15),
+        "experience": djc("experience", 20, years),
+        "english": djc("english", 12, lambda name: ("Немає" not in name, name)),
         "djinni_listings": len(dj),
         "salary": salary,
         "salary_cover": salary_cover,
@@ -413,6 +483,14 @@ _PAIR_SKIP = {
 }
 
 
+# a general word next to one of its own kinds ("AI tools + Claude") is one requirement said twice
+_UMBRELLA = {"AI tools": "ai_usage", "Databases": "database", "CI/CD": "ci_cd"}
+
+
+def _said_twice(a, b, skills) -> bool:
+    return {a, b} == {"Databases", "SQL"} or any(skills[y][0] == _UMBRELLA.get(x) for x, y in ((a, b), (b, a)))
+
+
 def group_info(rows):
     """gid -> {'rows', 'skills': {name: (category, sections)}, 'levels': set of names, 'company', 'sources'}."""
     out = {}
@@ -430,6 +508,54 @@ def group_info(rows):
             "sources": {r["source"] for r in g},
         }
     return out
+
+
+ROLE_NAMES = {
+    "automation": "автоматизація",
+    "manual": "ручне тестування",
+    "hardware": "залізо й embedded",
+    "performance": "навантаження",
+    "security": "безпека",
+    "devops": "DevOps",
+}
+_DEVICES = {"UART", "Electronics", "Measurement equipment", "Embedded platforms", "IoT"}
+
+
+def roles_of(g) -> tuple[set, str | None]:
+    """(roles of a group_info() vacancy, "title" or "text"). The title decides; only when it is silent do the skills
+    the vacancy requires. A vacancy may have several roles; ({}, None) = neither says."""
+    if titled := {x for r in g["rows"] for x in r["roles"]}:
+        return titled, "title"
+    asked = {n: cat for n, (cat, parts) in g["skills"].items() if demand(parts) != "nice"}
+    found = set()
+    codes = any(cat in ("language", "test_framework") for cat in asked.values())
+    if asked.keys() & set(FRAMEWORKS) or ("Test automation" in asked and codes):
+        found.add("automation")
+    if "Manual testing" in asked:
+        found.add("manual")
+    if len(asked.keys() & _DEVICES) >= 2:
+        found.add("hardware")
+    return found, "text" if found else None
+
+
+def role_table(info) -> dict:
+    """Vacancies by role, with how many of them the title names and how many only the text."""
+    count, source = defaultdict(Counter), Counter()
+    for g in info.values():
+        roles, where = roles_of(g)
+        source[where] += 1
+        for role in roles:
+            count[role][where] += 1
+    rows = [
+        {"name": ROLE_NAMES[r], "n": sum(c.values()), "pct": pct(sum(c.values()), len(info)), **{k: c[k] for k in ("title", "text")}}
+        for r, c in count.items()
+    ]  # fmt: skip
+    rows.sort(key=lambda x: -x["n"])
+    if source[None]:
+        rows.append(
+            {"name": "не визначено", "n": source[None], "pct": pct(source[None], len(info)), "title": 0, "text": 0}
+        )
+    return {"rows": rows, "title": source["title"], "text": source["text"], "unknown": source[None]}
 
 
 def filter_level(rows, level):
@@ -503,7 +629,7 @@ def stacks(rows):
     pairs = Counter()
     for g in info.values():
         names = sorted(n for n, (cat, _s) in g["skills"].items() if cat not in _PAIR_SKIP)
-        pairs.update(combinations(names, 2))
+        pairs.update(p for p in combinations(names, 2) if not _said_twice(*p, g["skills"]))
     ci = Counter(
         n
         for g in auto
@@ -597,7 +723,7 @@ def ai(rows):
     with_ai = [g for g in info.values() if ai_at_work(g)]
     flags = Counter(f for g in info.values() for f in ai_flags(g))
     levels, sources = by(lambda g: g["levels"], software), by(lambda g: g["sources"])
-    types = by(lambda g: {r["company_type"] for r in g["rows"]})
+    types = by(lambda g: {group_type(g["rows"])})
     domains = by(lambda g: {r["domain"] for r in g["rows"]})
     tools = Counter(n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in (*AI_CATS, "ml"))
     software_ai = [g for g in software.values() if ai_at_work(g)]
@@ -733,7 +859,9 @@ def companies(rows, limit=25):
                 "groups": len(gs),
                 "listings": len(listing),
                 "sources": sorted({s for g in gs for s in g["sources"]}),
-                "domain": next((r["domain"] for r in listing if r["domain"]), None),
+                "domain": next(
+                    (d for d, _n in Counter(r["domain"] for r in listing if r["domain"]).most_common(1)), None
+                ),
                 "type": next((r["company_type"] for r in listing if r["company_type"]), None),
                 "deftech": any(r["deftech"] for r in listing),
                 "top": [n for n, _c in skills.most_common(6)],
@@ -1070,10 +1198,57 @@ def timeline(rows):
     }
 
 
+WEEKS_NEEDED = 4
+
+
+def skill_history(rows) -> dict:
+    """{unit, days, total, ai, skills: {name: [count]}}: vacancies open in each finished week, or in each finished day
+    until there are WEEKS_NEEDED such weeks. What came with a query added later is left out: it is wider coverage, and
+    a line would show it as demand."""
+    rows = [r for r in rows if not r.get("added")]
+    out = {"unit": "day", "days": [], "total": [], "ai": [], "skills": {}}
+    if not rows:
+        return out
+    day = timedelta(days=1)
+    # the first and the last day were collected in part
+    start = min(_utc(r["first_seen"]) for r in rows).date() + day
+    end = max(_utc(r["last_seen"]) for r in rows).date() - day
+    monday = start + day * (-start.weekday() % 7)
+    weeks = [monday + 7 * day * k for k in range(((end - monday).days + 1) // 7)] if end > monday else []
+    if len(weeks) >= WEEKS_NEEDED:
+        spans, out["unit"] = [(w, w + 6 * day) for w in weeks], "week"
+    else:
+        spans = [(start + day * k,) * 2 for k in range((end - start).days + 1)]
+    seen = [
+        (
+            min(_utc(r["first_seen"]) for r in g["rows"]).date(),
+            max(_utc(r["last_seen"]) for r in g["rows"]).date(),
+            set(g["skills"]),
+            ai_at_work(g),
+        )
+        for g in group_info(rows).values()
+    ]
+    counts = []
+    for a, b in spans:
+        active = [(names, uses) for first, last, names, uses in seen if first <= b and last >= a]
+        out["days"].append(a.isoformat())
+        out["total"].append(len(active))
+        out["ai"].append(sum(uses for _n, uses in active))
+        counts.append(Counter(n for names, _u in active for n in names))
+    out["skills"] = {n: [c[n] for c in counts] for n in sorted({n for c in counts for n in c})}
+    return out
+
+
+def history_lines(h, picked) -> dict:
+    """Percent of open vacancies for a chart: {days, <key>: [...]}. A day with too few vacancies is a gap."""
+    share = lambda counts: [pct(n, of) if of >= MIN_GROUPS else None for n, of in zip(counts, h["total"], strict=True)]
+    return {"days": h["days"], **{k: share(counts) for k, counts in picked.items()}}
+
+
 def salary_levels(rows):
     """Djinni's ordinal salary level ($ to $$$$) by listing, and the share of listings with a stated USD range."""
     lv = Counter(r["salary_level"] for r in rows if r["source"] == "djinni" and r["salary_level"])
-    return table(lv, sum(lv.values()), 6)
+    return sorted(table(lv, sum(lv.values()), 6), key=lambda x: x["name"])
 
 
 # ---------------------------------------------------------------- one segment against the rest of the market
@@ -1086,6 +1261,9 @@ SEGMENTS = {
     "format": ("Формат роботи (Djinni, ATS)", lambda g: {r["work_format"] for r in g["rows"] if r["work_format"]}),
     "domain": ("Галузь (Djinni)", lambda g: {r["domain"] for r in g["rows"] if r["domain"]}),
     "source": ("Джерело", lambda g: g["sources"]),
+    # only from titles: a role read out of the skills would "differ" in those very skills
+    "role": ("Роль (з назви)", lambda g: {ROLE_NAMES[x] for r in g["rows"] for x in r["roles"]}),
+    "type": ("Тип компанії", lambda g: [COMPANY_TYPES[t]] if (t := group_type(g["rows"])) else []),
     "ai": ("AI у роботі", lambda g: [AI_YES if ai_at_work(g) else "без AI"]),
 }
 
@@ -1159,13 +1337,21 @@ def compare(rows, by, value, limit=12) -> dict:
 # ---------------------------------------------------------------- flat shapes for spreadsheets and BI tools
 def vacancies(rows) -> list[dict]:
     """One row per vacancy (duplicate group), its listings merged."""
-    out = []
+    out, info = [], group_info(rows)
     for gid, g in by_group(rows).items():
         g = sorted(g, key=lambda r: _utc(r["first_seen"]))
         first = lambda key, g=g: next((r[key] for r in g if r[key] not in (None, "", "?")), None)
         salary = first("salary") or (None, None)
+        roles, where = roles_of(info[gid])
+        by_demand = defaultdict(list)
+        for name, (_cat, parts) in sorted(info[gid]["skills"].items()):
+            by_demand[demand(parts)].append(name)
         out.append(
             {
+                "role": sorted(roles),
+                "role_source": where,
+                "required_skills": by_demand["required"],
+                "nice_skills": by_demand["nice"],
                 "group_id": gid,
                 "title": g[0]["title"],
                 "company": first("company"),
@@ -1182,7 +1368,7 @@ def vacancies(rows) -> list[dict]:
                 "skills": sorted({n for r in g for n in r["skills"]}),
                 "url": first("url"),
                 "published": min((r["published"] for r in g if r["published"]), key=_utc, default=None),
-                "company_type": first("company_type"),
+                "company_type": group_type(g),
                 "deftech": any(r["deftech"] for r in g),
             }
         )

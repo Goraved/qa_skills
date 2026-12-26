@@ -78,6 +78,10 @@ def test_sections_follow_the_nearest_heading():
     assert got["Python"] == "responsibilities" and got["Selenium"] == "requirements" and got["Jira"] == "requirements"
     assert got["Playwright"] == "nice_to_have" and got["TestRail"] == "offer"
     assert find_matches("Python", DICT, "title")[0].section == "title"
+    # inside a sentence it speaks of one thing and does not turn the rest of the requirements into a bonus
+    text = "Requirements: Selenium, Postman is a plus, Playwright (preferred), Docker and SQL. Nice to have Kafka"
+    got = {m.skill.name: m.section for m in find_matches(text, DICT)}
+    assert got["Docker"] == got["SQL"] == got["Selenium"] == "requirements" and got["Postman"] == "nice_to_have"
     assert find_matches("Python", DICT)[0].section == "unknown"
 
 

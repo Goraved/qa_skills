@@ -10,6 +10,11 @@
 <script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="manifest" href="{{ url_for('static', filename='app.webmanifest') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+<meta name="apple-mobile-web-app-title" content="QA SKILLS">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171c23" media="(prefers-color-scheme: dark)">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="Дані для програмного читання">
 {% for w in (400, 700) %}<link rel="preload" href="{{ url_for('static', filename='fonts/ibm-plex-sans-' ~ w ~ '-cyrillic.woff2') }}" as="font" type="font/woff2" crossorigin>
 {% endfor %}<link rel="stylesheet" href="{{ asset('ui.css') }}">
@@ -37,7 +42,7 @@
  {% block asof %}{% set at = last_collect() %}{% if at %}<p class="small mut asof" data-page-only>Дані станом на <time datetime="{{ at.isoformat() }}">{{ at.astimezone(utc).strftime('%d.%m.%Y %H:%M') }} UTC</time> · <a href="/llms.txt">усі дані файлами</a></p>{% endif %}{% endblock asof %}</div><div class="actions">{% block actions %}{% endblock actions %}</div></header>
  {% block filters %}
  <form id="filters" class="bar" method="get" action="{{ path }}" aria-label="Вибірка, період і фільтри" data-auto>
-  {% set own = ('scope', 'from', 'to') + (page_fields|default(())) %}
+  {% set own = ('scope', 'from', 'to', 'type', 'deftech') + (page_fields|default(())) %}
   {% for k, v in request.args.items(multi=True) if k not in own %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
   <div class="seg" role="group" aria-label="Вибірка">
    <label><input type="radio" id="scope-qa" name="scope" value="qa" {{ '' if scope == 'all' else 'checked' }}>QA-подібні</label>
@@ -47,9 +52,12 @@
   <details class="period"><summary>{{ custom_period or 'Дати' }}</summary>
    <div class="pop"><label for="f-from">Активні від<input id="f-from" type="date" name="from" value="{{ from_ }}"></label>
     <label for="f-to">до (включно)<input id="f-to" type="date" name="to" value="{{ to_ }}"></label></div></details>
+  <label class="field" for="f-type">Компанії <select id="f-type" name="type"><option value="">усі типи</option>{% for k, label in types.items() %}<option value="{{ k }}" {{ 'selected' if k == type_ }}>{{ label }}</option>{% endfor %}</select></label>
+  <div class="checks"><label><input type="checkbox" id="f-deftech" name="deftech" value="no" {{ 'checked' if no_deftech }}>без дефтеху</label></div>
   {% block pagefilters %}{% endblock pagefilters %}
   <button type="submit" class="btn primary small nojs">Застосувати</button>
  </form>
+ {% set note = type_note() %}{% if note %}<p class="callout" role="note">Лише частина ринку ({{ note.label }}): <b>{{ note.n }} із {{ note.of }}</b> вакансій. Усі частки на сторінці рахуються від них.{% if note.unknown %} Вакансій із невідомим типом компанії: {{ note.unknown }}, їх тут немає.{% endif %} Статистику самих DOU і Djinni фільтр не змінює. <a href="{{ path }}{{ qs(type='', deftech='') }}">Скинути</a></p>{% endif %}
  {% endblock filters %}
  {% block body %}{% endblock body %}
  {% if page_help %}{{ how(page_help) }}{% endif %}
