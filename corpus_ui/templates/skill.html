@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}{{ name }}{% endblock title %}
 {% block head %}<p class="small" data-page-only><a href="/skills{{ qs() }}">← Усі навички</a></p><h1>{{ name }}</h1>
-<p class="lede">{{ rows|length }} оголошень. Контекст — уривок тексту, де навичку знайдено; розділ визначено евристикою за заголовками.</p>{% endblock head %}
+<p class="lede">{{ groups }} вакансій у {{ rows|length }} оголошеннях. Контекст — уривок тексту, де навичку знайдено; розділ визначено евристикою за заголовками.</p>{% endblock head %}
 {% block body %}
 {% if co %}<h2 class="mt4">Разом із цим</h2>
 <p class="small mut">Із {{ groups }} вакансій, де є «{{ name }}». Lift показує, у скільки разів частіше за середнє по вибірці: більше 1 — зв'язок є, але це не причинність.</p>

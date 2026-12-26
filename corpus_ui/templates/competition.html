@@ -18,7 +18,7 @@
 <div class="grid mt5">
 {% for title, rows in [('За форматом роботи', c.by_format), ('За рівнем у назві', c.by_level), ('За галуззю', c.by_domain)] %}
 <section class="panel"><h3>{{ title }}</h3>
-<p class="cap mut small">Лише групи з 4+ оголошеннями.</p>
+<p class="cap mut small">Лише рядки з 4+ оголошеннями. Медіана за нашими оголошеннями; «Динаміка ринку» показує середнє по всій категорії Djinni.</p>
 {% if rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ title }}"><table class="sortable"><thead><tr><th scope="col">Група</th><th scope="col" class="n">n</th><th scope="col" class="n">Перегляди</th><th scope="col" class="n">Відгуки</th><th scope="col" class="n">На 100</th><th scope="col" class="n">За день</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.views }}</td><td class="n">{{ r.applications }}</td><td class="n" data-v="{{ r.per100 }}">{{ r.per100|uk }}</td><td class="n" data-v="{{ r.per_day or 0 }}">{{ r.per_day|uk if r.per_day is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty">Замало оголошень.</p>{% endif %}</section>{% endfor %}

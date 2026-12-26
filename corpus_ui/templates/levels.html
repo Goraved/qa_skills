@@ -3,7 +3,7 @@
 {% block pagefilters %}<label class="field" for="q">Знайти <input id="q" type="search" data-filter="lv-t" placeholder="навичка в таблиці"></label>
  <p class="count" id="lv-t-count" aria-live="polite"></p>{% endblock pagefilters %}
 {% block head %}<h1>Навички за рівнем</h1>
-<p class="lede">Частка вакансій певного рівня, де згадано навичку. Рівень береться з назви: {{ t.total - t.unlabelled }} із {{ t.total }} вакансій його вказують.</p>{% endblock head %}
+<p class="lede">Частка вакансій певного рівня, де згадано навичку. Рівень береться з назви: {{ t.total - t.unlabelled }} із {{ t.total }} вакансій його вказують, відсоток у колонці рівня — від вакансій саме цього рівня. Вакансія з двома рівнями рахується в обох, тож сума колонок більша.</p>{% endblock head %}
 {% block actions %}{{ csv('levels') }}{% endblock actions %}
 {% block body %}
 {{ empty_note(t.rows) }}

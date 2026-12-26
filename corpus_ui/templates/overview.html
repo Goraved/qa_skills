@@ -10,8 +10,8 @@
 <dl class="kpis">
  <div class="kpi"><dt>Вакансій</dt><dd><span class="num">{{ k.groups|thousands }}</span><small>з {{ k.listings|thousands }} оголошень</small></dd></div>
  <div class="kpi"><dt>Роботодавців</dt><dd><span class="num">{{ k.companies|thousands }}</span><small>без агенцій і NDA</small></dd></div>
- <div class="kpi"><dt>Просять автоматизацію</dt><dd><span class="num">{{ k.auto_pct|uk }}%</span><small>ручне тестування: {{ k.manual_pct|uk }}%</small></dd></div>
- <div class="kpi"><dt>Просять AI</dt><dd><span class="num">{{ k.ai_pct|uk }}%</span><small>працювати з ним або тестувати</small></dd></div>
+ <div class="kpi"><dt>Просять автоматизацію</dt><dd><span class="num">{{ k.auto_pct|uk }}%</span><small>{{ k.auto_n }} із {{ k.groups|thousands }} вакансій; ручне: {{ k.manual_pct|uk }}%</small></dd></div>
+ <div class="kpi"><dt>Просять AI</dt><dd><span class="num">{{ ai.uses_pct|uk }}%</span><small>{{ ai.uses }} із {{ ai.total|thousands }} вакансій{% if ai.software.of %}; у тестуванні софту <a href="/ai{{ qs() }}">{{ ai.software.pct|uk }}%</a>{% endif %}</small></dd></div>
 </dl>
 <div class="chips levels-quick" role="group" aria-label="Вакансії та навички за рівнем"><span class="small mut">Що просять на рівні:</span>
  {% for lv in ['Junior', 'Middle', 'Senior', 'Lead / Head'] %}<a href="/vacancies{{ qs(level=lv) }}">{{ lv }}</a>{% endfor %}</div>
@@ -30,12 +30,12 @@
 <h2>Картина в цифрах</h2>
 <div class="grid">
  <section class="panel" aria-labelledby="h-lv"><h3 id="h-lv">Рівень у назві</h3>
-  <p class="cap">Лише там, де рівень указано в назві.</p>{{ bars('b-lv', m.levels, total, 'вакансій') }}</section>
+  <p class="cap">Відсоток від усіх вакансій, разом із тими, де рівня в назві немає. Вакансія з двома рівнями рахується в обох.</p>{{ bars('b-lv', m.levels, total, 'вакансій') }}</section>
  <section class="panel" aria-labelledby="h-fw"><div class="panel-head"><h3 id="h-fw">Фреймворки автоматизації</h3>
 <a href="/stacks{{ qs() }}">Стеки</a></div>
-  <p class="cap">Частка вакансій з автоматизацією.</p>{{ bars('b-fw', fw, None, 'вакансій з автоматизацією') }}</section>
+  <p class="cap">Відсоток не від усіх вакансій, а від {{ k.auto_n }}, де просять автоматизацію.</p>{{ bars('b-fw', fw, None, 'вакансій з автоматизацією') }}</section>
  <section class="panel" aria-labelledby="h-fmt"><h3 id="h-fmt">Формат роботи</h3>
-  <p class="cap">Лише оголошення Djinni: в інших джерел цього поля немає.</p>{{ bars('b-fmt', m.work_format, m.djinni_listings, 'оголошень Djinni') }}</section>
+  <p class="cap">Лише наші оголошення Djinni: в інших джерел цього поля немає. Частка віддалених на DOU — на сторінці «Динаміка ринку».</p>{{ bars('b-fmt', m.work_format, m.djinni_listings, 'оголошень Djinni') }}</section>
  <section class="panel" aria-labelledby="h-src"><h3 id="h-src">Звідки вакансії</h3>
   <p class="cap">Одна вакансія може бути на кількох сайтах.</p>{{ bars('b-src', src, total, 'вакансій') }}</section>
  <section class="panel chart" aria-labelledby="h-tl"><h3 id="h-tl">Нові й активні за днями</h3>

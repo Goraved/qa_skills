@@ -634,19 +634,13 @@ def ai_findings(rows, a=None):
     if a["total"] < MIN_GROUPS:
         return out
 
-    def add(key, value, label, text, n, of, caveat=""):
+    def add(key, value, label, text, n, of, caveat="", base="вакансій вибірки", basis=None):
         out.append(
             {
-                "key": key,
-                "value": value,
-                "label": label,
-                "text": text,
-                "n": n,
-                "of": of,
-                "href": "/ai",
-                "caveat": caveat,
+                "key": key, "value": value, "label": label, "text": text, "n": n, "of": of, "href": "/ai", "caveat": caveat,
+                "basis": basis or f"{n} із {of} {base}", "source": OURS,
             }
-        )
+        )  # fmt: skip
 
     roles = {r["key"]: r for r in a["roles"]}
     soft, other = a["software"], a["other"]
@@ -655,25 +649,28 @@ def ai_findings(rows, a=None):
             "ai_software",
             f"{soft['pct']}%",
             "вакансій із тестування софту просять працювати з AI або тестувати його",
-            f"В оборонних, військових і hardware-вакансіях це {other['pct']}% ({other['n']} з {other['of']}). "
-            f"Середнє по ринку, {a['uses_pct']}%, змішує два різні світи.",
+            f"В оборонних, військових і hardware-вакансіях це {other['pct']}% ({other['n']} із {other['of']}), "
+            f"у всіх разом {a['uses_pct']}% ({a['uses']} із {a['total']}).",
             soft["n"],
             soft["of"],
+            base="вакансій із тестування софту",
         )
     if roles["uses"]["n"] >= MIN_GROUPS:
         add(
             "ai_review",
             f"{pct(roles['review']['n'], roles['uses']['n'])}%",
             "вакансій, що просять AI-інструменти, просять і перевіряти їхню роботу",
-            "Решта називає інструменти, але не каже, хто відповідає за помилки AI.",
+            "Решта називає інструменти, але не каже, хто відповідає за помилки AI. "
+            f"Від усіх вакансій це {roles['review']['pct']}%.",
             roles["review"]["n"],
             roles["uses"]["n"],
             "Правила пропускають приблизно кожну сьому таку згадку.",
+            base="вакансій, що просять AI-інструменти",
         )
     add(
         "ai_testing",
         f"{roles['tests']['pct']}%",
-        "вакансій просять тестувати самі AI-продукти",
+        "усіх вакансій просять тестувати самі AI-продукти",
         f"Працювати з AI-інструментами просять {roles['uses']['pct']}%. Поки що AI для тестувальника частіше "
         "інструмент, ніж об'єкт перевірки."
         if roles["uses"]["n"] > roles["tests"]["n"]
@@ -687,7 +684,7 @@ def ai_findings(rows, a=None):
         add(
             "ai_profile",
             f"{x['here']}%",
-            f"вакансій з AI згадують і {x['skill']}",
+            f"вакансій із тестування софту, де просять AI, згадують і {x['skill']}",
             f"Серед таких самих за обсягом вимог вакансій без AI це {x['same']}%."
             + (
                 " Так само відрізняються: "
@@ -698,7 +695,8 @@ def ai_findings(rows, a=None):
             ),
             x["n"],
             soft["n"],
-            "Лише тестування софту. Це збіг у текстах, а не доказ, що AI змінює вимоги.",
+            "Це збіг у текстах, а не доказ, що AI змінює вимоги.",
+            base="вакансій із тестування софту, де просять AI",
         )
     by = {x["name"]: x for x in a["levels"]}
     jun, sen = by["Junior"], by["Senior"]
@@ -711,8 +709,9 @@ def ai_findings(rows, a=None):
             "Різниця більша за випадкову."
             if sure
             else "Різниця в межах випадкового розкиду: AI просять на всіх рівнях.",
-            jun["n"] + sen["n"],
-            jun["of"] + sen["of"],
+            None,  # two shares side by side
+            None,
+            basis=f"{jun['n']} із {jun['of']} junior- і {sen['n']} із {sen['of']} senior-вакансій із тестування софту",
         )
     return out
 
@@ -846,6 +845,9 @@ def _skill_share(info, name):
     return sum(1 for g in info.values() if name in g["skills"])
 
 
+OURS = "наші вакансії"  # the source a finding is counted from; trends.py names the other two
+
+
 def insights(rows, market=(), a=None):
     """`market` are findings of trends.findings() that belong on the dashboard; they follow the first one.
 
@@ -855,10 +857,14 @@ def insights(rows, market=(), a=None):
     total = len(info)
     out = []
 
-    def add(key, value, label, text, n, of, href, caveat=""):
+    def add(key, value, label, text, n, of, href, caveat="", base="вакансій вибірки", basis=None):
+        """`base` names what the share is counted from: two shares of one thing are comparable only with one base."""
         out.append(
-            {"key": key, "value": value, "label": label, "text": text, "n": n, "of": of, "href": href, "caveat": caveat}
-        )
+            {
+                "key": key, "value": value, "label": label, "text": text, "n": n, "of": of, "href": href, "caveat": caveat,
+                "basis": basis or f"{n} із {of} {base}", "source": OURS,
+            }
+        )  # fmt: skip
 
     if total < MIN_GROUPS:
         return out
@@ -885,31 +891,39 @@ def insights(rows, market=(), a=None):
             add(
                 "frameworks",
                 f"{pct(fw[0][1], len(auto_groups))}%",
-                f"груп з автоматизацією згадують {fw[0][0]}",
-                "Далі: " + ", ".join(f"{n} {pct(c, len(auto_groups))}%" for n, c in fw[1:]) + ".",
+                f"вакансій, де просять автоматизацію, згадують {fw[0][0]}",
+                "Далі: "
+                + ", ".join(f"{n} {pct(c, len(auto_groups))}%" for n, c in fw[1:])
+                + f". Від усіх вакансій {fw[0][0]} мають {pct(_skill_share(info, fw[0][0]), total)}%.",
                 fw[0][1],
                 len(auto_groups),
                 "/stacks",
                 "Фреймворк у тексті не означає, що ним користуються щодня.",
+                base="вакансій з автоматизацією",
             )
         langs = Counter(lang for g in auto_groups for lang in LANGUAGES if lang in g["skills"]).most_common(3)
         if langs:
             add(
                 "languages",
                 f"{pct(langs[0][1], len(auto_groups))}%",
-                f"груп з автоматизацією згадують {langs[0][0]}",
-                "Далі: " + ", ".join(f"{n} {pct(c, len(auto_groups))}%" for n, c in langs[1:]) + ".",
+                f"вакансій, де просять автоматизацію, згадують {langs[0][0]}",
+                "Далі: "
+                + ", ".join(f"{n} {pct(c, len(auto_groups))}%" for n, c in langs[1:])
+                + f". Від усіх вакансій {langs[0][0]} мають {pct(_skill_share(info, langs[0][0]), total)}%.",
                 langs[0][1],
                 len(auto_groups),
                 "/stacks",
+                base="вакансій з автоматизацією",
             )
     a = a or ai(rows)
     add(
         "ai",
         f"{a['uses_pct']}%",
-        "вакансій просять працювати з AI або тестувати його",
-        f"Серед вакансій із тестування софту {a['software']['pct']}%, серед оборонних, військових і hardware "
-        f"{a['other']['pct']}%.",
+        "усіх вакансій просять працювати з AI або тестувати його",
+        f"Окремо в тестуванні софту {a['software']['pct']}% ({a['software']['n']} із {a['software']['of']}), "
+        f"в оборонних, військових і hardware-вакансіях {a['other']['pct']}% ({a['other']['n']} із {a['other']['of']})."
+        if a["software"]["of"] and a["other"]["of"]
+        else "",
         a["uses"],
         total,
         "/ai",
@@ -935,23 +949,27 @@ def insights(rows, market=(), a=None):
                 "level_gap",
                 f"{abs(round(diff))} п.п.",
                 f"найбільший розрив між senior і junior: {r['skill']}",
-                f"{r['cells'][si]['pct']}% senior-груп проти {r['cells'][ji]['pct']}% junior-груп; частіше це просять від {hi}, ніж від {lo}.",
-                lv["Senior"] + lv["Junior"],
-                total,
+                f"{r['cells'][si]['pct']}% senior-вакансій проти {r['cells'][ji]['pct']}% junior-вакансій; частіше це просять від {hi}, ніж від {lo}.",
+                None,  # a difference of two shares, not a share
+                None,
                 "/levels",
-                "Рівень береться лише з назви, тож це порівняння вибірки з вказаним рівнем.",
+                "Рівень береться лише з назви.",
+                basis=f"{lv['Senior']} senior- і {lv['Junior']} junior-вакансій",
             )
-    known = sum(n for _l, n in levels["levels"])
+    known = total - levels["unlabelled"]  # a vacancy for two levels counts once
     if known >= MIN_GROUPS:
-        entry = lv.get("Trainee / Intern", 0) + lv.get("Junior", 0)
+        asks = lambda *names: sum(1 for g in info.values() if g["levels"] & set(names))
+        entry = asks("Trainee / Intern", "Junior")
         add(
             "entry",
             f"{pct(entry, known)}%",
-            "груп із вказаним рівнем розраховані на trainee чи junior",
-            f"Senior і lead разом: {pct(lv.get('Senior', 0) + lv.get('Lead / Head', 0), known)}%. Рівень вказано в {pct(known, total)}% груп.",
+            "вакансій із рівнем у назві розраховані на trainee чи junior",
+            f"Senior чи lead: {pct(asks('Senior', 'Lead / Head'), known)}%. Рівень указано у {known} із {total} вакансій; від усіх "
+            f"вакансій trainee та junior — {pct(entry, total)}%.",
             entry,
             known,
             "/levels",
+            base="вакансій із рівнем у назві",
         )
     comp = competition(rows)
     fm = {x["name"]: x for x in comp["by_format"]}
@@ -966,12 +984,14 @@ def insights(rows, market=(), a=None):
             add(
                 "remote",
                 f"{ratio}×",
-                "відгуків на Djinni в remote-вакансій порівняно з офісними",
-                f"Медіана за 30 днів: {r_['applications']} проти {o_['applications']} (n={r_['n']} і {o_['n']}).",
-                r_["n"] + o_["n"],
-                comp["window"]["n"],
+                "відгуків у віддалених вакансій Djinni порівняно з офісними",
+                f"Медіана за 30 днів: {r_['applications']} проти {o_['applications']}. Djinni у своїй статистиці показує "
+                "середнє по всій категорії, тож там числа інші.",
+                None,  # a ratio of two medians, not a share
+                None,
                 "/competition",
-                "Один знімок і лише картки Djinni: це кореляція, а не причина.",
+                "Один знімок: зв'язок у даних не доводить причину.",
+                basis=f"{r_['n']} віддалених і {o_['n']} офісних оголошень Djinni",
             )
     comps = companies(rows, 10**6)
     known_groups = sum(c["groups"] for c in comps)
@@ -980,12 +1000,13 @@ def insights(rows, market=(), a=None):
         add(
             "concentration",
             f"{pct(top5, known_groups)}%",
-            "груп із відомою компанією належать п'ятьом роботодавцям",
+            "вакансій із відомою компанією належать п'ятьом роботодавцям",
             "Найбільші: " + ", ".join(f"{c['company']} ({c['groups']})" for c in comps[:5]) + ".",
             top5,
             known_groups,
             "/companies",
             "Назви компаній не зведені; агенції та компанії під NDA тут не рахуються.",
+            base="вакансій із відомою компанією",
         )
     per_source = {s: len({r["group"] for r in rows if r["source"] == s}) for s in SOURCES}
     cross = sum(1 for g in info.values() if len(g["sources"]) > 1)
@@ -993,8 +1014,8 @@ def insights(rows, market=(), a=None):
         add(
             "overlap",
             f"{pct(cross, total)}%",
-            "груп є щонайменше у двох джерелах",
-            "Частка груп у кожному джерелі: "
+            "вакансій є щонайменше на двох сайтах",
+            "Частка вакансій на кожному сайті: "
             + ", ".join(f"{s} {pct(n, total)}%" for s, n in per_source.items() if n)
             + ".",
             cross,
@@ -1011,6 +1032,7 @@ def insights(rows, market=(), a=None):
         sal,
         len(rows),
         "/salaries",
+        base="оголошень",
     )
     dom = Counter(r["domain"] for r in rows if r["source"] == "djinni" and r["domain"])
     if sum(dom.values()) >= 20:
@@ -1018,11 +1040,14 @@ def insights(rows, market=(), a=None):
         add(
             "domain",
             f"{pct(top[0][1], sum(dom.values()))}%",
-            f"вакансій Djinni із вказаною галуззю — {top[0][0]}",
-            "Далі: " + ", ".join(f"{d} {pct(c, sum(dom.values()))}%" for d, c in top[1:]) + ".",
+            f"оголошень Djinni з указаною галуззю — {top[0][0]}",
+            "Далі: "
+            + ", ".join(f"{d} {pct(c, sum(dom.values()))}%" for d, c in top[1:])
+            + f". Від усіх оголошень Djinni {top[0][0]} — {pct(top[0][1], sum(1 for r in rows if r['source'] == 'djinni'))}%.",
             top[0][1],
             sum(dom.values()),
             "/market",
+            base="оголошень Djinni з указаною галуззю",
         )
     return out
 

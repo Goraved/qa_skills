@@ -451,7 +451,7 @@ def overview():
     kpis = {
         "auto_pct": share("Test automation"),
         "manual_pct": share("Manual testing"),
-        "ai_pct": a["uses_pct"],
+        "auto_n": s["automation_groups"],
         "groups": len(info),
         "listings": len(rows),
         "companies": len({g["employer"] for g in info.values() if g["employer"]}),
@@ -461,7 +461,9 @@ def overview():
         k=kpis,
         stale=round(age) if age > STALE_HOURS else None,
         f=f,
-        findings=export.insights(rows, c["market"], a),
+        # the split of AI by industry is one card here: "ai" says all three shares
+        findings=[x for x in export.insights(rows, c["market"], a) if x["key"] != "ai_software"],
+        ai=a,
         fw=fw,
         m=m,
         skills=[
@@ -569,7 +571,7 @@ def ai():
     return render_template(
         "ai.html",
         a=a,
-        findings=stats.ai_findings(rows, a),
+        findings=[x for x in stats.ai_findings(rows, a) if x["key"] != "ai_software"],  # the table above says it
         roles=stats.AI_ROLES,
         measured=ai_role.MEASURED,
         y=y,
