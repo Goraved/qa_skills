@@ -30,6 +30,7 @@ def row(source, ext, group, **kw):
         "levels": [],
         "roles": [],
         "skills": {},
+        "ai": {},
         "analysed": True,
         "first_seen": NOW,
         "last_seen": NOW,
@@ -170,19 +171,22 @@ def test_stacks_matrix_pairs_and_support_only_among_automation_groups():
 
 def test_ai_share_by_level_and_source_and_requirement_examples():
     rows = [
-        row("dou", "1", "g1", levels=[3], skills=sk("Claude", cat="ai_usage")),
-        row("dou", "2", "g2", levels=[3], skills=sk("Claude", cat="ai_usage", section="nice_to_have")),
+        row(
+            "dou", "1", "g1", levels=[3], skills=sk("Claude", cat="ai_usage"), ai={"uses": "with Claude", "review": "r"}
+        ),
+        row("dou", "2", "g2", levels=[3], ai={"tests": "testing AI agents"}),
         row("djinni", "3", "g3", levels=[1], skills=sk("Python")),
-        row("djinni", "4", "g4", levels=[1]),
+        row("djinni", "4", "g4", levels=[1], ai={"context": "an AI company"}),
     ]
     a = stats.ai(rows)
     assert (a["total"], a["uses"], a["uses_pct"]) == (4, 2, 50.0)
-    assert {x["level"]: x["pct"] for x in a["levels"]}["Senior"] == 100.0 and {
-        x["level"]: x["pct"] for x in a["levels"]
-    }["Junior"] == 0.0
-    assert {x["source"]: x["pct"] for x in a["by_source"]} == {"dou": 100.0, "djinni": 0.0}
-    assert [e["id"] for e in a["examples"]] == ["1"]  # only the "requirements" section counts as an example
-    assert (a["tool_pct"], a["build_pct"]) == (50.0, 0.0)
+    assert {x["name"]: x["pct"] for x in a["levels"]}["Senior"] == 100.0 and {x["name"]: x["pct"] for x in a["levels"]}[
+        "Junior"
+    ] == 0.0
+    assert {x["name"]: x["pct"] for x in a["by_source"]} == {"dou": 100.0, "djinni": 0.0}
+    assert [(e["flag"], e["id"]) for e in a["examples"]] == [("review", "1"), ("tests", "2"), ("uses", "1")]
+    assert {r["key"]: r["n"] for r in a["roles"]} == {"uses": 1, "tests": 1, "review": 1, "context": 1}
+    assert a["silent"] == 1
     assert a["tools"][0]["name"] == "Claude"
 
 
@@ -955,6 +959,8 @@ def test_the_site_only_needs_to_read(conn, tmp_path, monkeypatch):
             "/levels",
             "/companies",
             "/compare",
+            "/ai",
+            "/trends",
             "/quality",
             "/vacancies",
             "/guide",
@@ -1008,7 +1014,7 @@ def test_vacancies_filter_by_level_and_remote_and_show_what_they_ask(conn, tmp_p
     client = _client(conn, tmp_path, monkeypatch, extra_rows=mine)
     page = client.get("/vacancies?level=Junior&remote=1").get_data(as_text=True)
     assert "Junior remote QA" in page and "Junior office QA" not in page and "Senior remote QA" not in page
-    assert "Що тут просять найчастіше" in page and "/skills/SQL?" in page
+    assert "Що тут просять найчастіше" in page and '/skills/SQL"' in page
     assert "Мій набір навичок" not in page
     assert "remote=1" in page.split('aria-label="Період активності"')[1].split("</div>")[0]  # presets keep the filters
     assert "/vacancies?scope=all&level=Junior" in client.get("/?scope=all").get_data(as_text=True).replace("&amp;", "&")

@@ -192,6 +192,7 @@ skills:
 - {name: Figma, cat: documentation}
 # ---- debugging, security tooling
 - {name: Charles Proxy, cat: debug_tool, aliases: [Charles]}
+- {name: Proxyman, cat: debug_tool}
 - {name: Fiddler, cat: debug_tool}
 - {name: Wireshark, cat: debug_tool}
 - {name: Chrome DevTools, cat: debug_tool, aliases: [DevTools, Developer Tools, Dev Tools]}
@@ -207,7 +208,7 @@ skills:
 - {name: Embedded platforms, cat: embedded, case: s, aliases: [RTOS, FreeRTOS, STM32, Raspberry Pi, Arduino, ArduPilot, PX4, ESP32, Embedded Linux, Firmware]}
 - {name: IoT, cat: embedded, case: s, aliases: [LoRaWAN, Zigbee, GSM, PLC]}
 - {name: MCP, cat: ai_usage, case: s, aliases: [Model Context Protocol, Playwright MCP]}
-- {name: Codex, cat: ai_usage, case: s, aliases: [Perplexity, Proxyman]}
+- {name: Codex, cat: ai_usage, case: s, aliases: [OpenAI Codex]}
 # ---- testing kinds
 - {name: Test automation, cat: testing_type, aliases: [Automation testing, Automated testing, Automated tests, QA automation, Test automation framework, автоматизац~ тестуванн~, автоматизован~ тестуванн~, автоматизован~ тест~, автотест~, автоматизац~ QA, автоматизац~ тест~, AQA, QAA, SDET, Software Development Engineer in Test, QA Automation Engineer]}
 - {name: Manual testing, cat: testing_type, aliases: [Manual QA, Manual tester, мануальн~ тестуванн~, мануальн~ тестувальник~, мануальн~ QA, ручн~ тестуванн~, ручн~ тестувальник~, ручное тестирование, мануальное тестирование]}
@@ -264,13 +265,14 @@ skills:
 - {name: Microservices, cat: architecture, aliases: [Microservice, Micro services, мікросервіс~, Distributed systems, SOA, Service-oriented]}
 - {name: Design patterns, cat: architecture, aliases: [Page Object, Page Object Model, Screenplay, Design pattern, Page Factory, OOP, ООП, Object-oriented, Object oriented, Object-oriented programming, Data-driven, Keyword-driven, Test architecture, Framework design]}
 # ---- AI: use of assistants, testing of AI systems, ML quality
-- {name: ChatGPT, cat: ai_usage, aliases: [OpenAI, GPT, GPT-4]}
+- {name: ChatGPT, cat: ai_usage, aliases: [Chat GPT, OpenAI, GPT, GPT-4]}
+- {name: Perplexity, cat: ai_usage, case: s}
 - {name: GitHub Copilot, cat: ai_usage, aliases: [Copilot]}
 - {name: Cursor, cat: ai_usage, case: s, aliases: [Windsurf]}
 - {name: Claude, cat: ai_usage, case: s, aliases: [Claude Code, Anthropic]}
 - {name: Gemini, cat: ai_usage, case: s}
-- {name: AI tools, cat: ai_usage, aliases: [AI assistants, AI assistant, AI-assisted, AI-powered tools, AI-інструмент~, AI інструмент~, Generative AI, GenAI, Gen AI, Prompt engineering, Vibe coding, AI coding, AI agents, AI agent, AI-агент~, AI-driven testing, AI testing tools]}
-- {name: AI mention, cat: ai_mention, case: s, aliases: [AI, AI/ML, Artificial intelligence, Штучн~ інтелект~, нейромереж~, AI-powered, AI-based]}
+- {name: AI tools, cat: ai_usage, aliases: [AI assistants, AI assistant, AI-assisted, AI-powered tools, AI-інструмент~, AI інструмент~, Generative AI, GenAI, Gen AI, Prompt engineering, Vibe coding, AI coding, AI agents, AI agent, AI-агент~, ШІ-інструмент~, ШІ інструмент~, ШІ-агент~, ШІ-асистент~, AI-асистент~, промпт~, AI-driven testing, AI testing tools]}
+- {name: AI mention, cat: ai_mention, case: s, aliases: [AI, ШІ, AI/ML, Artificial intelligence, Штучн~ інтелект~, нейромереж~, AI-powered, AI-based]}
 - {name: LLM, cat: ai_testing, case: s, aliases: [LLMs, Large Language Model, Large Language Models, LLM testing, LLM evaluation, LLM-based, Language models, Prompt injection, Hallucination, Hallucinations, Hallucination testing, Red teaming, Evals, AI evaluation, Model evaluation, Guardrails]}
 - {name: RAG, cat: ai_testing, case: s, aliases: [Retrieval-augmented generation, Retrieval augmented generation, Vector database, Vector DB, Embeddings], stop: ['RAG\s+(?:status|rating|report)', '(?i)red[ /,-]+amber']}
 - {name: Machine learning, cat: ml, aliases: [ML, ML models, ML model, Deep learning, Neural networks, Data science, MLOps, Model monitoring, Model validation, Data drift, Computer vision, OpenCV, NLP, PyTorch, TensorFlow, scikit-learn, Pandas, NumPy, Jupyter, машинн~ навчанн~, ML-модел~]}

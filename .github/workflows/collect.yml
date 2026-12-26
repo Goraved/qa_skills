@@ -36,6 +36,12 @@ jobs:
         run: uv run python -m collector.dedup
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # a page of DOU or Djinni that failed is read again tomorrow; it must not stop the snapshot or fail the vacancies
+      - name: Market history (monthly figures of DOU and Djinni, once a day)
+        continue-on-error: true
+        run: uv run python -m collector.market
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Prepare the corpus snapshot the site reads
         run: uv run python -m corpus_ui.snapshot
         env:

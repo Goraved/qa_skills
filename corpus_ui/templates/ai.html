@@ -1,22 +1,59 @@
-{% extends "base.html" %}{% from "_m.html" import bars, benchmarks_block, csv with context %}
-{% block title %}AI у вакансіях{% endblock title %}
-{% block head %}<h1>AI у вакансіях</h1>
-<p class="lede">AI-інструменти чи тестування AI згадано в <b>{{ a.uses }}</b> із {{ a.total }} вакансій ({{ a.uses_pct|uk }}%). Інструменти (ChatGPT, Copilot, Claude тощо) — {{ a.tool_pct|uk }}%, тестування AI-продуктів (LLM, RAG тощо) — {{ a.build_pct|uk }}%. Лише слово «AI» без інструментів — {{ a.mention_pct|uk }}%.</p>{% endblock head %}
-{% block actions %}{{ csv('ai_levels') }}{% endblock actions %}
+{% extends "base.html" %}{% from "_m.html" import bars, benchmarks_block, card, csv, pairs with context %}
+{% block title %}Вплив AI{% endblock title %}
+{% block head %}<h1>Вплив AI на ринок QA</h1>
+<p class="lede">Працювати з AI або тестувати його просять <b>{{ a.uses }}</b> із {{ a.total }} вакансій ({{ a.uses_pct|uk }}%). Нижче: що саме просять, чим ці вакансії відрізняються від решти і що тим часом сталося з ринком.</p>{% endblock head %}
+{% block actions %}{{ csv('ai', 'Частки в CSV') }}{{ csv('ai_profile', 'Навички в CSV') }}{% endblock actions %}
 {% block body %}
 {% if not a.total %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
+{% if findings %}<h2>Головне</h2>
+<ul class="findings">{% for f in findings %}{{ card(f, True) }}{% endfor %}</ul>{% endif %}
+<h2>Що просять, коли пишуть «AI»</h2>
 <div class="grid">
- <section class="panel" aria-labelledby="h-l"><h2 id="h-l">За рівнем</h2>
-<p class="cap mut small">Частка вакансій рівня з AI. Де вакансій менше {{ small_sample }}, частка орієнтовна.</p>{{ bars('b-ai-l', ai_levels, None, 'вакансій рівня') }}</section>
- <section class="panel" aria-labelledby="h-s"><h2 id="h-s">За джерелом</h2>
-<p class="cap mut small">Частка оголошень джерела з AI.</p>{{ bars('b-ai-s', ai_sources, None, 'оголошень') }}</section>
- <section class="panel" aria-labelledby="h-d"><h2 id="h-d">За галуззю Djinni</h2>
-<p class="cap mut small">Лише галузі з 5+ оголошеннями.</p>{{ bars('b-ai-d', ai_domains, None, 'оголошень') }}</section>
- <section class="panel" aria-labelledby="h-t"><h2 id="h-t">Які інструменти</h2>
-<p class="cap mut small">Частка вакансій, що згадують.</p>{{ bars('b-ai-t', a.tools, a.total, 'вакансій') }}</section>
+ <section class="panel" aria-labelledby="h-r"><h3 id="h-r">Роль AI у вакансії</h3>
+<p class="cap">В одній вакансії може бути кілька ролей. Про AI не згадують {{ a.silent }} з {{ a.total }}.</p>{{ bars('b-ai-r', a.roles, a.total, 'вакансій') }}</section>
+ <section class="panel" aria-labelledby="h-t"><h3 id="h-t">Які інструменти називають</h3>
+<p class="cap">«AI tools» — загальні слова без назви продукту.</p>{{ bars('b-ai-t', a.tools, a.total, 'вакансій') }}</section>
 </div>
-<h2>Приклади з розділу «вимоги»</h2>
-{% if a.examples %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Приклади"><table><thead><tr><th scope="col">Вакансія</th><th scope="col">Навичка</th><th scope="col">Контекст</th></tr></thead>
-<tbody>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}{{ qs() }}">{{ e.title[:60] }}</a><div class="small mut">{{ e.company }}</div></td><td><span class="tag">{{ e.skill }}</span></td><td class="small mut">{{ e.evidence }}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<p class="empty">У розділі «вимоги» AI не знайдено.</p>{% endif %}{% endif %}
+<h2>Де AI просять частіше</h2>
+<div class="grid">
+ <section class="panel" aria-labelledby="h-l"><h3 id="h-l">За рівнем</h3>
+<p class="cap">Лише тестування софту: без оборонних, військових і hardware-вакансій.</p>{{ bars('b-ai-l', a.levels, None, 'вакансій рівня') }}</section>
+ <section class="panel" aria-labelledby="h-c"><h3 id="h-c">За типом компанії</h3>
+<p class="cap">Лише вакансії компаній, тип яких відомий.</p>{{ bars('b-ai-c', a.by_type, None, 'вакансій') }}</section>
+ <section class="panel" aria-labelledby="h-d"><h3 id="h-d">За галуззю Djinni</h3>
+<p class="cap">Галузі з 8+ вакансіями.</p>{{ bars('b-ai-d', a.by_domain, None, 'вакансій') }}</section>
+ <section class="panel" aria-labelledby="h-s"><h3 id="h-s">За джерелом</h3>
+<p class="cap">Вакансія на двох сайтах рахується в обох.</p>{{ bars('b-ai-s', a.by_source, None, 'вакансій') }}</section>
+</div>
+{% if a.profile %}<h2>Чим вакансії з AI відрізняються від решти</h2>
+<p class="small mut">Лише тестування софту. Тексти з AI докладніші й частіше називають будь-що, тому порівнюйте з колонкою «без AI, такий самий обсяг»: там вакансії без AI зважено за кількістю навичок. Показано різниці, більші за випадкові; серед сотень перевірених навичок кілька могли потрапити сюди випадково.</p>
+{% set two = [] %}{% for x in a.profile %}{% set _ = two.append({'name': x.skill, 'a': x.here, 'b': x.same}) %}{% endfor %}
+<section class="panel mb5" aria-label="Навички з AI і без, діаграма">{{ pairs(two, 'з AI', 'без AI, такий самий обсяг') }}</section>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Навички з AI і без"><table class="sortable"><thead><tr><th scope="col">Навичка</th><th scope="col" class="n">З AI</th><th scope="col" class="n">Без AI, такий самий обсяг</th><th scope="col" class="n">Без AI, усі</th><th scope="col" class="n">Різниця, п.п.</th></tr></thead>
+<tbody>{% for x in a.profile %}{% set gap = (x.here - x.same)|round(1) %}<tr><td><a href="/skills/{{ x.skill|urlencode }}{{ qs() }}">{{ x.skill }}</a></td><td class="n" data-v="{{ x.here }}">{{ x.here|uk }}%</td><td class="n" data-v="{{ x.same }}">{{ x.same|uk }}%</td><td class="n" data-v="{{ x.rest }}">{{ x.rest|uk }}%</td><td class="n" data-v="{{ gap }}">{{ '+' if gap > 0 else '−' }}{{ gap|abs|uk }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="small"><a href="/compare{{ qs(by='ai', v='з AI') }}">Повне порівняння «з AI» проти «без AI»</a></p>{% endif %}
+{% if y %}<h2>Що сталося з ринком</h2>
+<p>Якби все вирішував AI, категорії, про які це кажуть найчастіше, мали б змінитися інакше, ніж решта. Android та iOS тут для порівняння: про заміну мобільних розробників говорять рідше. Частина падіння фронтенду — перехід вакансій у Fullstack, як <a href="https://blog.djinni.co/post/it-job-market-2026" rel="noopener noreferrer" target="_blank">пише Djinni</a>; на DOU такої категорії немає.</p>
+<div>
+<section class="panel mb5" aria-labelledby="h-w"><h3 id="h-w">Категорії DOU за рік</h3>
+<p class="cap">{{ y.now|span }} проти {{ y.before|span }}, вакансій за три місяці. Увесь сайт: {{ y.market.all.pct|signed }}, без оборонних компаній {{ y.market.rest.pct|signed }}. Для початківців — досвід до року. Перелік категорій вибрали ми, <a href="/trends{{ qs() }}">усі категорії тут</a>.</p>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Категорії DOU"><table class="sortable"><thead><tr><th scope="col">Категорія</th><th scope="col" class="n">Рік тому</th><th scope="col" class="n">Тепер</th><th scope="col" class="n">Зміна</th><th scope="col" class="n">Без оборонних</th><th scope="col" class="n">Частка для початківців</th><th scope="col" class="n">Відгуків на вакансію</th></tr></thead>
+<tbody>{% for x in y.watch %}<tr><td>{{ x.category }}</td><td class="n">{{ x.before }}</td><td class="n">{{ x.now }}</td><td class="n" data-v="{{ x.pct }}">{{ x.pct|signed }}</td><td class="n" data-v="{{ x.rest if x.rest is not none else x.pct }}">{{ x.rest|signed }}</td><td class="n" data-v="{{ x.junior[0] if x.junior else 0 }}">{{ (x.junior[1]|uk ~ '% → ' ~ x.junior[0]|uk ~ '%') if x.junior else '—' }}</td><td class="n" data-v="{{ x.applications or 0 }}">{{ x.applications_before|uk if x.applications_before is not none else '—' }} → {{ x.applications|uk if x.applications is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel chart" aria-labelledby="h-g"><h3 id="h-g">Вакансії AI/ML і весь DOU</h3>
+<p class="cap">Індекс: 100 — середнє за {{ y.before|span }}. Категорія AI/ML — це розробники й дослідники, а не тестувальники.</p>
+<figure class="m0" id="ai-growth" data-series='[["ai","AI/ML",false],["all","Увесь DOU",true]]' data-label="Вакансії AI/ML і всього DOU за місяцями, індекс"></figure><script type="application/json">{{ growth|tojson }}</script></section>
+</div>
+{% if y.junior.share and y.junior.qa_share %}<h3>Чи зникають вакансії для початківців</h3>
+<p>На всьому DOU вакансій з досвідом до року {{ y.junior.pct|signed }}, а всіх вакансій {{ y.market.all.pct|signed }}: частка початківців була {{ y.junior.share[1]|uk }}%, стала {{ y.junior.share[0]|uk }}%. Серед QA вона була {{ y.junior.qa_share[1]|uk }}%, стала {{ y.junior.qa_share[0]|uk }}%.</p>{% endif %}{% endif %}
+<h2>Приклади з текстів</h2>
+{% if a.examples %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Приклади"><table><thead><tr><th scope="col">Вакансія</th><th scope="col">Роль AI</th><th scope="col">Фрагмент</th></tr></thead>
+<tbody>{% for e in a.examples %}<tr><td><a href="/vacancy/{{ e.source }}/{{ e.id }}{{ qs() }}">{{ e.title[:60] }}</a><div class="small mut">{{ e.company }}</div></td><td>{{ roles[e.flag] }}</td><td class="small mut">…{{ e.evidence }}…</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">У цій вибірці немає вакансій, де просять AI.</p>{% endif %}
+<section class="panel mt5" aria-labelledby="h-q"><h2 id="h-q">Наскільки цьому можна вірити</h2>
+<ul>
+<li>Ролі визначають правила, без LLM. На 149 розмічених вакансіях вони мають таку точність і повноту: {% for k, name in roles.items() %}«{{ name }}» {{ measured[k][0] }}% і {{ measured[k][1] }}%{{ '; ' if not loop.last }}{% endfor %}. Розмітку зробив AI-асистент, людина її не перевіряла, і правила підбирали на цих самих текстах, тому на нових вакансіях вони трохи гірші.</li>
+<li>Вплив AI ці дані не доводять. Історія DOU починається у грудні 2023 року, вже після появи ChatGPT, тож порівняти з ринком «до AI» немає з чим.</li>
+<li>Поруч діяли інші сили: війна й мобілізація, зростання оборонних компаній, стан світового ринку IT. Відокремити від них AI за оголошеннями неможливо.</li>
+<li>Вакансія каже, чого хочуть, а не чим справді користуються на роботі.</li>
+</ul></section>{% endif %}
 {{ benchmarks_block('ai') }}{% endblock body %}

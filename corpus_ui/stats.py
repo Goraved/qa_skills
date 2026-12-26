@@ -28,6 +28,7 @@ def age_days(published, now):
 # figures published by others, quoted beside ours: (what, value, period, source). Platform-wide monthly means and
 # whole-market counts; never comparable one-to-one with this corpus
 _DJINNI_2026 = ("Djinni", "https://blog.djinni.co/post/it-job-market-2026")
+_DOU_PORTRAIT = ("DOU", "https://dou.ua/lenta/articles/portrait-2026/")
 _DOU_JOBS_2026 = ("DOU", "https://dou.ua/lenta/articles/jobs-and-trends-2026/")
 BENCHMARKS = {
     "competition": (
@@ -42,9 +43,36 @@ BENCHMARKS = {
         ),
         ("Відгуків на вакансію, усі напрями: DOU / з них DefTech", "39,6 / 12,6", "листопад 2026", _DOU_JOBS_2026),
     ),
+    "market": (
+        (
+            "Вакансій на DOU за весь рік",
+            "80,7 тис., майже +3%; без оборонного сектору −12%",
+            "2026 проти 2025",
+            _DOU_JOBS_2026,
+        ),
+        ("Опубліковано вакансій на Djinni", "71,7 тис., −17%", "січень–листопад 2026 проти 2025", _DJINNI_2026),
+        ("Наймів на Djinni, усі напрями", "−7%, серед QA зростання", "2026 проти 2025", _DJINNI_2026),
+        ("Активних кандидатів на Djinni", "близько 45 тис., +10%", "листопад 2026 проти листопада 2025", _DJINNI_2026),
+        ("Нових кандидатів QA на Djinni", "удвічі менше, ніж 2023 року", "2026", _DJINNI_2026),
+        ("Частка джуніорів та інтернів серед айтівців", "11% (торік 12%)", "літо 2026", _DOU_PORTRAIT),
+    ),
     "ai": (
+        (
+            "Вакансії, що згадують AI-інструменти або розробку AI (усі напрями)",
+            "близько 1% → 6% → 13% → 23%, далі без зростання",
+            "початок 2023, початок і кінець 2025, червень 2026",
+            _DJINNI_2026,
+        ),
         ("Вакансії, що згадують AI-інструменти (усі напрями)", "близько 24%", "2026", _DJINNI_2026),
         ("Вакансії зі створення AI-продуктів: LLM, RAG, агенти (усі напрями)", "близько 10%", "2026", _DJINNI_2026),
+        ("Айтівці, які очікують, що їхня роль залишиться важливою попри AI", "59%", "літо 2026", _DOU_PORTRAIT),
+        ("Розробники, які очікують зниження попиту через AI", "15%", "літо 2026", _DOU_PORTRAIT),
+        (
+            "Зміни посади, де в назву дописали AI: та сама роль / справді нова",
+            "7 із 10 / 3 із 10",
+            "2024–2026",
+            _DJINNI_2026,
+        ),
     ),
 }
 
@@ -496,76 +524,197 @@ def stacks(rows):
     }
 
 
+# what AI does in a vacancy, by ai_role.roles(): the flag -> its name on the pages
+AI_ROLES = {
+    "uses": "працювати з AI-інструментами",
+    "tests": "тестувати AI-продукт",
+    "review": "перевіряти відповіді AI чи знати його межі",
+    "context": "AI лише в описі компанії чи продукту",
+}
+
+
+def ai_flags(g) -> set[str]:
+    """Roles of AI over all listings of a group (a value of group_info)."""
+    return {flag for r in g["rows"] for flag in r["ai"]}
+
+
+def ai_at_work(g) -> bool:
+    """The one definition of "AI vacancy" for every page and file: AI is a tool or the thing under test."""
+    return bool(ai_flags(g) & {"uses", "tests"})
+
+
+def software_only(rows):
+    """Without defence, the military and hardware testing: they rarely name AI and differ in everything else, so
+    leaving them in would make any "AI against the rest" comparison a comparison of two industries."""
+    skip = {r["group"] for r in rows if r["deftech"] or r["company_type"] == "state" or "hardware" in r["roles"]}
+    return [r for r in rows if r["group"] not in skip]
+
+
+def _plain_skills(g) -> set[str]:
+    """Skills that are not AI themselves: those differ between "with AI" and "without" by definition."""
+    return {n for n, (cat, _s) in g["skills"].items() if cat not in (*AI_CATS, "ml", "ai_mention")}
+
+
+def ai_profile(with_ai, rest, limit=12) -> list[dict]:
+    """Skills whose share differs between vacancies with AI and equally detailed ones without.
+
+    Texts that name AI are longer and name more of everything. So the groups are cut into three bands by their number of
+    skills, and the share without AI is weighted to the bands of the vacancies with AI (`same`)."""
+    sized = [[(len(s), s) for g in side if (s := _plain_skills(g))] for side in (with_ai, rest)]
+    if min(map(len, sized)) < MIN_GROUPS:
+        return []
+    sizes = sorted(n for side in sized for n, _s in side)
+    low, high = sizes[len(sizes) // 3], sizes[2 * len(sizes) // 3]
+    bands = [[[s for n, s in side if (n > low) + (n > high) == b] for b in range(3)] for side in sized]
+    if any(a and not r for a, r in zip(*bands, strict=True)):
+        return []  # nothing equally detailed to compare with
+    n1, n2, out = len(sized[0]), len(sized[1]), []
+    for name in {x for side in sized for _n, s in side for x in s}:
+        k = sum(1 for _n, s in sized[0] if name in s)
+        raw = sum(1 for _n, s in sized[1] if name in s)
+        same = sum(len(a) / n1 * sum(1 for s in r if name in s) / len(r) for a, r in zip(*bands, strict=True) if a)
+        if beyond_chance(k, n1, same * n2, n2):
+            out.append({"skill": name, "n": k, "here": pct(k, n1), "rest": pct(raw, n2), "same": round(100 * same, 1)})
+    return sorted(out, key=lambda x: (-abs(x["here"] - x["same"]), x["skill"]))[:limit]
+
+
 def ai(rows):
     info = group_info(rows)
+    total, software = len(info), group_info(software_only(rows))
 
-    def uses(g):
-        return any(cat in AI_CATS for cat, _s in g["skills"].values())
+    def share(name, groups, test=ai_at_work):
+        k = sum(1 for g in groups if test(g))
+        return {"name": name, "n": k, "of": len(groups), "pct": pct(k, len(groups))}
 
-    total = len(info)
-    levels = [
-        {
-            "level": lv,
-            "n": (n := sum(1 for g in info.values() if lv in g["levels"])),
-            "k": (k := sum(1 for g in info.values() if lv in g["levels"] and uses(g))),
-            "pct": pct(k, n),
-        }
-        for lv in LEVEL_NAMES.values()
-    ]
-    listing_uses = lambda r: any(cat in AI_CATS for cat, _s, _e in r["skills"].values())
-    by_source = [
-        {
-            "source": s,
-            "n": len(mine := [r for r in rows if r["source"] == s]),
-            "k": (k := sum(1 for r in mine if listing_uses(r))),
-            "pct": pct(k, len(mine)),
-        }
-        for s in SOURCES
-        if any(r["source"] == s for r in rows)
-    ]
-    domains = defaultdict(list)
-    for r in rows:
-        if r["source"] == "djinni" and r["domain"]:
-            domains[r["domain"]].append(r)
-    by_domain = sorted(
-        (
-            {"domain": d, "n": len(v), "k": (k := sum(1 for r in v if listing_uses(r))), "pct": pct(k, len(v))}
-            for d, v in domains.items()
-            if len(v) >= 5
-        ),
-        key=lambda x: -x["pct"],
-    )
-    tools = Counter(
-        n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in AI_CATS + ("ml", "ai_mention")
-    )
-    of_cat = lambda c: sum(1 for g in info.values() if any(cat == c for cat, _s in g["skills"].values()))
-    examples = []
-    for r in rows:
-        for name, (cat, section, evidence) in r["skills"].items():
-            if cat in AI_CATS and section == "requirements":
-                examples.append(
-                    {
-                        "title": r["title"],
-                        "company": r["company"],
-                        "skill": name,
-                        "evidence": evidence,
-                        "source": r["source"],
-                        "id": r["id"],
-                    }
-                )
+    def by(key, groups=info):
+        """Shares for every value of an attribute; a group counts once per value it has."""
+        found = defaultdict(list)
+        for g in groups.values():
+            for v in set(key(g)) - {None}:
+                found[v].append(g)
+        return {v: share(v, gs) for v, gs in found.items()}
+
+    with_ai = [g for g in info.values() if ai_at_work(g)]
+    flags = Counter(f for g in info.values() for f in ai_flags(g))
+    levels, sources = by(lambda g: g["levels"], software), by(lambda g: g["sources"])
+    types = by(lambda g: {r["company_type"] for r in g["rows"]})
+    domains = by(lambda g: {r["domain"] for r in g["rows"]})
+    tools = Counter(n for g in info.values() for n, (cat, _s) in g["skills"].items() if cat in (*AI_CATS, "ml"))
+    software_ai = [g for g in software.values() if ai_at_work(g)]
+    rest = [g for g in software.values() if not ai_at_work(g)]
+    examples = [
+        {"flag": flag, "title": r["title"], "company": r["company"], "evidence": r["ai"][flag], "source": r["source"], "id": r["id"]}
+        for flag in ("review", "tests", "uses")
+        for r in list({r["group"]: r for r in rows if flag in r["ai"]}.values())[:4]
+    ]  # fmt: skip
     return {
         "total": total,
-        "uses": sum(1 for g in info.values() if uses(g)),
-        "uses_pct": pct(sum(1 for g in info.values() if uses(g)), total),
-        "mention_pct": pct(sum(1 for g in info.values() if "AI mention" in g["skills"]), total),
-        "tool_pct": pct(of_cat("ai_usage"), total),
-        "build_pct": pct(of_cat("ai_testing"), total),
-        "levels": levels,
-        "by_source": by_source,
-        "by_domain": by_domain,
+        "uses": len(with_ai),
+        "uses_pct": pct(len(with_ai), total),
+        "roles": [{"key": k, "name": name, "n": flags[k], "pct": pct(flags[k], total)} for k, name in AI_ROLES.items()],
+        "silent": sum(1 for g in info.values() if not ai_flags(g)),
+        "software": share("software", list(software.values())),
+        "other": share("other", [g for gid, g in info.items() if gid not in software]),
+        "levels": [levels.get(lv, share(lv, [])) for lv in LEVEL_NAMES.values()],
+        "by_source": [sources[s] for s in SOURCES if s in sources],
+        "by_type": sorted(
+            ({**x, "name": COMPANY_TYPES[t]} for t, x in types.items() if x["of"] >= MIN_LEVEL_N),
+            key=lambda x: -x["pct"],
+        ),
+        "by_domain": sorted((x for x in domains.values() if x["of"] >= MIN_LEVEL_N), key=lambda x: -x["pct"]),
         "tools": table(tools, total, 14),
-        "examples": examples[:10],
+        "profile": ai_profile(software_ai, rest),
+        "examples": examples,
     }
+
+
+def ai_findings(rows, a=None):
+    """Findings about AI in vacancy texts, in the shape of insights(). What did not differ is reported too."""
+    a, out = a or ai(rows), []
+    if a["total"] < MIN_GROUPS:
+        return out
+
+    def add(key, value, label, text, n, of, caveat=""):
+        out.append(
+            {
+                "key": key,
+                "value": value,
+                "label": label,
+                "text": text,
+                "n": n,
+                "of": of,
+                "href": "/ai",
+                "caveat": caveat,
+            }
+        )
+
+    roles = {r["key"]: r for r in a["roles"]}
+    soft, other = a["software"], a["other"]
+    if min(soft["of"], other["of"]) >= MIN_GROUPS:
+        add(
+            "ai_software",
+            f"{soft['pct']}%",
+            "вакансій із тестування софту просять працювати з AI або тестувати його",
+            f"В оборонних, військових і hardware-вакансіях це {other['pct']}% ({other['n']} з {other['of']}). "
+            f"Середнє по ринку, {a['uses_pct']}%, змішує два різні світи.",
+            soft["n"],
+            soft["of"],
+        )
+    if roles["uses"]["n"] >= MIN_GROUPS:
+        add(
+            "ai_review",
+            f"{pct(roles['review']['n'], roles['uses']['n'])}%",
+            "вакансій, що просять AI-інструменти, просять і перевіряти їхню роботу",
+            "Решта називає інструменти, але не каже, хто відповідає за помилки AI.",
+            roles["review"]["n"],
+            roles["uses"]["n"],
+            "Правила пропускають приблизно кожну сьому таку згадку.",
+        )
+    add(
+        "ai_testing",
+        f"{roles['tests']['pct']}%",
+        "вакансій просять тестувати самі AI-продукти",
+        f"Працювати з AI-інструментами просять {roles['uses']['pct']}%. Поки що AI для тестувальника частіше "
+        "інструмент, ніж об'єкт перевірки."
+        if roles["uses"]["n"] > roles["tests"]["n"]
+        else f"Працювати з AI-інструментами просять {roles['uses']['pct']}%.",
+        roles["tests"]["n"],
+        a["total"],
+    )
+    more = [x for x in a["profile"] if x["here"] > x["same"]]
+    if more:
+        x = more[0]
+        add(
+            "ai_profile",
+            f"{x['here']}%",
+            f"вакансій з AI згадують і {x['skill']}",
+            f"Серед таких самих за обсягом вимог вакансій без AI це {x['same']}%."
+            + (
+                " Так само відрізняються: "
+                + ", ".join(f"{m['skill']} ({m['here']}% проти {m['same']}%)" for m in more[1:4])
+                + "."
+                if more[1:]
+                else ""
+            ),
+            x["n"],
+            soft["n"],
+            "Лише тестування софту. Це збіг у текстах, а не доказ, що AI змінює вимоги.",
+        )
+    by = {x["name"]: x for x in a["levels"]}
+    jun, sen = by["Junior"], by["Senior"]
+    if min(jun["of"], sen["of"]) >= MIN_LEVEL_N:
+        sure = beyond_chance(sen["n"], sen["of"], jun["n"], jun["of"])
+        add(
+            "ai_levels",
+            f"{jun['pct']}% / {sen['pct']}%",
+            "junior- і senior-вакансій із тестування софту просять AI",
+            "Різниця більша за випадкову."
+            if sure
+            else "Різниця в межах випадкового розкиду: AI просять на всіх рівнях.",
+            jun["n"] + sen["n"],
+            jun["of"] + sen["of"],
+        )
+    return out
 
 
 def companies(rows, limit=25):
@@ -697,8 +846,10 @@ def _skill_share(info, name):
     return sum(1 for g in info.values() if name in g["skills"])
 
 
-def insights(rows):
-    """Ranked findings, each a template filled from the data with its numerator and denominator. A finding is
+def insights(rows, market=(), a=None):
+    """`market` are findings of trends.findings() that belong on the dashboard; they follow the first one.
+
+    Ranked findings, each a template filled from the data with its numerator and denominator. A finding is
     dropped when its sample is below the minimum, so a quiet day shows fewer findings, never a weaker one."""
     info = group_info(rows)
     total = len(info)
@@ -726,6 +877,7 @@ def insights(rows):
         "/skills/Test automation",
         "Згадка в тексті, а не доведена вимога.",
     )
+    out.extend(market)
     auto_groups = [g for g in info.values() if "Test automation" in g["skills"]]
     if len(auto_groups) >= 20:
         fw = Counter(f for g in auto_groups for f in FRAMEWORKS if f in g["skills"]).most_common(3)
@@ -751,15 +903,18 @@ def insights(rows):
                 len(auto_groups),
                 "/stacks",
             )
-    a = ai(rows)
-    by = {x["level"]: x for x in a["levels"]}
-    sen, jun = by["Senior"], by["Junior"]
-    gap = (
-        f"У senior-групах {sen['pct']}% проти {jun['pct']}% у junior (n={sen['n']} і {jun['n']})."
-        if sen["n"] >= MIN_LEVEL_N and jun["n"] >= MIN_LEVEL_N
-        else "Порівняння за рівнем не показано: замало груп."
+    a = a or ai(rows)
+    add(
+        "ai",
+        f"{a['uses_pct']}%",
+        "вакансій просять працювати з AI або тестувати його",
+        f"Серед вакансій із тестування софту {a['software']['pct']}%, серед оборонних, військових і hardware "
+        f"{a['other']['pct']}%.",
+        a["uses"],
+        total,
+        "/ai",
+        "Опис компанії зі словом «AI» сюди не входить.",
     )
-    add("ai", f"{a['uses_pct']}%", "вакансій згадують AI-інструменти чи тестування AI", gap, a["uses"], total, "/ai")
     levels = skills_by_level(rows, top=400)
     lv = dict(levels["levels"])
     if lv.get("Senior", 0) >= MIN_LEVEL_N and lv.get("Junior", 0) >= MIN_LEVEL_N:
@@ -899,12 +1054,14 @@ def salary_levels(rows):
 # ---------------------------------------------------------------- one segment against the rest of the market
 # key -> (label, values a group has). Attributes of one source (format, domain) are compared only among the groups
 # that state them; a company or a source is compared with every other group.
+AI_YES = "з AI"
 SEGMENTS = {
     "level": ("Рівень", lambda g: g["levels"]),
     "company": ("Компанія", lambda g: [g["company"]] if g["company"] != "?" else []),
     "format": ("Формат роботи (Djinni, ATS)", lambda g: {r["work_format"] for r in g["rows"] if r["work_format"]}),
     "domain": ("Галузь (Djinni)", lambda g: {r["domain"] for r in g["rows"] if r["domain"]}),
     "source": ("Джерело", lambda g: g["sources"]),
+    "ai": ("AI у роботі", lambda g: [AI_YES if ai_at_work(g) else "без AI"]),
 }
 
 

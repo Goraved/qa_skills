@@ -11,8 +11,9 @@
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="Дані для програмного читання">
-<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
-<script src="{{ url_for('static', filename='ui.js') }}" defer></script>
+{% for w in (400, 700) %}<link rel="preload" href="{{ url_for('static', filename='fonts/ibm-plex-sans-' ~ w ~ '-cyrillic.woff2') }}" as="font" type="font/woff2" crossorigin>
+{% endfor %}<link rel="stylesheet" href="{{ asset('ui.css') }}">
+<script src="{{ asset('ui.js') }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Перейти до змісту</a>
