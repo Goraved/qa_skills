@@ -13,8 +13,8 @@
 {% if t.rows %}<div class="tbl-wrap" tabindex="0" role="region" aria-label="Таблиця навичок"><table class="sortable" id="skills-t">
  <caption>Клікніть заголовок, щоб відсортувати. Колонки джерел — кількість оголошень із навичкою.</caption>
  <thead><tr><th scope="col">Навичка</th><th scope="col" class="opt">Категорія</th><th scope="col" class="n">Вакансій</th><th scope="col" class="n">Частка, %</th><th scope="col" data-nosort><span class="sr-only">Шкала</span></th>
-  <th scope="col" class="n opt">dou</th><th scope="col" class="n opt">djinni</th><th scope="col" class="n opt">robota</th></tr></thead>
+  <th scope="col" class="n opt">dou</th><th scope="col" class="n opt">djinni</th><th scope="col" class="n opt">robota</th><th scope="col" class="n opt">ats</th></tr></thead>
  <tbody>{% for r in t.rows %}<tr><td><a href="/skills/{{ r.skill|urlencode }}{{ qs() }}">{{ r.skill }}</a></td><td class="opt"><span class="tag">{{ r.category|cat }}</span></td>
   <td class="n">{{ r.groups }}</td><td class="n" data-v="{{ r.pct }}">{{ r.pct|uk }}</td><td><span class="mini" aria-hidden="true"><i style="width:{{ r.pct }}%"></i></span></td>
-  <td class="n mut opt">{{ r.by_source.get('dou', 0) }}</td><td class="n mut opt">{{ r.by_source.get('djinni', 0) }}</td><td class="n mut opt">{{ r.by_source.get('robota', 0) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  <td class="n mut opt">{{ r.by_source.get('dou', 0) }}</td><td class="n mut opt">{{ r.by_source.get('djinni', 0) }}</td><td class="n mut opt">{{ r.by_source.get('robota', 0) }}</td><td class="n mut opt">{{ r.by_source.get('ats', 0) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock body %}

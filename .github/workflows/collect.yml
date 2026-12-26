@@ -22,7 +22,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: uv sync --locked --no-dev
+      - run: uv sync --locked --no-dev --group ats
       - name: Collect (exit code 1 = unhealthy corpus, the run fails loudly)
         run: uv run python -m collector.run
         env:

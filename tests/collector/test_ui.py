@@ -648,7 +648,8 @@ def test_vercel_requirements_pin_what_pyproject_declares_and_nothing_from_dev():
 
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     declared = {re.split(r"[\[<>=!~ ]", d)[0].lower().replace("_", "-") for d in project["project"]["dependencies"]}
-    dev = {re.split(r"[\[<>=!~ ]", d)[0].lower() for d in project["dependency-groups"]["dev"]}
+    groups = project["dependency-groups"].values()  # dev includes the collector's own group
+    dev = {re.split(r"[\[<>=!~ ]", d)[0].lower() for g in groups for d in g if isinstance(d, str)}
     pins = _pinned()  # Vercel reads requirements.txt only; `uv export` writes it from uv.lock
     assert declared <= pins.keys(), declared - pins.keys()
     assert not dev & pins.keys(), dev & pins.keys()
@@ -1119,6 +1120,9 @@ def test_changes_tell_new_from_backfill_from_gone():
     got = {k: [r["id"] for r in d[k]] for k in ("new", "older", "gone")}
     assert got == {"new": ["fresh", "no-date"], "older": ["old"], "gone": ["gone"]}
     assert stats.changes(rows[:1], at(19, 13))["new"] == []  # the first collection itself
+    # a source not read since then, failed or read once a day, has closed nothing
+    unread = [row("ats", "a", "7", first_seen=at(19), last_seen=at(23, 20))]
+    assert stats.changes(rows + unread, as_of)["gone"] == d["gone"]
 
 
 def test_company_type_and_who_counts_as_an_employer():

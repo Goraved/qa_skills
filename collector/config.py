@@ -6,6 +6,8 @@ feed limit), so adding slices costs requests only where the feed is actually tru
 
 from dataclasses import dataclass
 
+from collector import ats
+
 
 @dataclass(frozen=True)
 class Source:
@@ -25,7 +27,7 @@ class Query:
     source: str
     url: str
     parent: str | None = None
-    kind: str = "feed"  # feed | dou_list | djinni_list
+    kind: str = "feed"  # feed | dou_list | djinni_list | ats_dataset
     limit: int | None = None  # overrides the source's page size; None = source default
 
     @property
@@ -34,8 +36,12 @@ class Query:
             return "undocumented_endpoint"
         if self.kind == "djinni_list":
             return "public_html"
+        if self.kind == "ats_dataset":
+            return "licensed_dataset"
         return "documented_api" if self.source == "robota" else "rss"
 
+
+NEVER_SATURATED = 1_000_000  # a whole list or dataset in one answer is not a capped page
 
 SOURCES = [
     Source(
@@ -59,6 +65,14 @@ SOURCES = [
         "unknown",
         "Owner decision 2026-12-19: personal non-commercial research, public JSON search API; terms unreadable "
         "(Cloudflare), not reviewed.",
+    ),
+    Source(
+        "ats",
+        "storage.stapply.ai",
+        NEVER_SATURATED,
+        "limited",
+        "Owner decision 2026-12-26: open ATS dataset (Stapply). The compilation is CC0; job texts belong to the "
+        "employers and are not republished.",
     ),
 ]
 
@@ -87,7 +101,6 @@ def _robota_chains() -> list[Query]:
     return qs
 
 
-NEVER_SATURATED = 1_000_000  # the DOU list is one session, not a capped page
 _DJL = "https://djinni.co/jobs/?primary_keyword="
 # Djinni keyword search stops being relevant after page 5 (checked 2026-12-19: pages 6-8 are unrelated).
 # A page holds 14-15 cards (not always 15) and past the last page the site repeats the final page, so a page with
@@ -144,6 +157,7 @@ def _queries() -> list[Query]:
         Query("dou:list", "dou", "https://jobs.dou.ua/vacancies/?category=QA", kind="dou_list", limit=NEVER_SATURATED)
     )
     qs += _djinni_list_chains()
+    qs.append(Query("ats:ua-qa", "ats", ats.URL, kind="ats_dataset", limit=NEVER_SATURATED))
     return qs
 
 

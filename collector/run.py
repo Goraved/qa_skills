@@ -127,6 +127,8 @@ def main(argv=None) -> int:
         )
         if pick(q)
     ]
+    # the dataset is rebuilt once a day and one read costs ~0.7 GB; a failed read is retried by the next run
+    queries = [q for q in queries if q.kind != "ats_dataset" or not db.completed_within(conn, q.query_id, 20)]
     run_id = db.start_run(conn, args.trigger)
     sink, ok, error = DbSink(conn, run_id), False, None
     try:

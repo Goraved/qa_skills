@@ -14,7 +14,10 @@ STRONG_QA_TITLE = re.compile(
 # robota.ua carries the platform's own dummy postings ("Junior for test3"); they stay stored but are not vacancies
 DUMMY_TITLE = re.compile(r"\bfor test\d+\b", re.IGNORECASE)
 # queries added after the corpus began: the jump in counts on that day is wider coverage, not the market
-ADDED_QUERIES = {"djinni%:qa-hardware%": "категорія Djinni «QA Hardware / Embedded»"}
+ADDED_QUERIES = {
+    "djinni%:qa-hardware%": "категорія Djinni «QA Hardware / Embedded»",
+    "ats:%": "відкритий набір вакансій із кар'єрних систем роботодавців (ATS)",
+}
 _USD = re.compile(r"\$\s?(\d[\d\s,]*)(?:\s*[–-]\s*\$?\s*(\d[\d\s,]*))?")
 
 
