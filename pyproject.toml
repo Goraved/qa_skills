@@ -13,7 +13,12 @@ dependencies = [
 ]
 
 [dependency-groups]
+# only the collector reads Parquet; kept out of the project dependencies so the site on Vercel does not carry it
+ats = [
+    "duckdb>=2.0",
+]
 dev = [
+    { include-group = "ats" },
     "djlint==1.54.9",  # same version as the djLint hook in .pre-commit-config.yaml
     "pre-commit",
     "pytest",

@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from corpus_ui import guide, stats
 
-SOURCES = ("dou", "djinni", "robota")
+SOURCES = ("dou", "djinni", "robota", "ats")
 _cursor_ids = itertools.count()
 _FORMULA = ("=", "+", "-", "@")
 _LATEST_DICT = "(select dict_version from skill_dictionary_versions order by loaded_at desc limit 1)"

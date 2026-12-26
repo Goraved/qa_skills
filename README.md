@@ -7,7 +7,7 @@ and exports. Skills are found by a hand-maintained dictionary with a quoted piec
 
 | Path | What it is |
 |---|---|
-| `collector/` | Daily collection (DOU, Djinni, robota.ua), skill extraction, deduplication, health check. |
+| `collector/` | Daily collection (DOU, Djinni, robota.ua, the open [ATS dataset](https://github.com/kalil0321/ats-scrapers)), skill extraction, deduplication, health check. |
 | `migrations/` | Plain SQL migrations applied by the collector. |
 | `corpus_ui/` | Flask analytics UI: dashboard, analysis pages, CSV/ZIP export, PDF report. |
 | `public/` | Static files (CSS, JS, favicon); Vercel serves this folder from its CDN. |

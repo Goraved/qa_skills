@@ -2,7 +2,7 @@
 
 # column -> meaning; one dictionary for every CSV, because a name means the same thing in all of them
 COLUMNS = {
-    "source": "Сайт: dou, djinni або robota.",
+    "source": "Джерело: dou, djinni, robota або ats (відкритий набір Stapply з кар'єрних систем роботодавців).",
     "external_id": "Номер вакансії на сайті-джерелі. Разом із source однозначно визначає оголошення.",
     "url": "Посилання на оголошення на сайті-джерелі.",
     "title": "Назва оголошення.",
@@ -79,6 +79,7 @@ COLUMNS = {
     "dou": "Оголошень із цією навичкою на dou.",
     "djinni": "Оголошень із цією навичкою на djinni.",
     "robota": "Оголошень із цією навичкою на robota.",
+    "ats": "Оголошень із цією навичкою в наборі ATS.",
     "pct_all": "Відсоток серед усіх вакансій.",
     "framework": "Фреймворк автоматизації.",
     "groups_with_automation": "Вакансій з автоматизацією, де згадано фреймворк.",

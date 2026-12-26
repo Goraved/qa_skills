@@ -23,7 +23,7 @@ from collector import db
 from collector.feeds import normalize_text
 from collector.skills import choose_text
 
-VERSION = "dedup_v2"
+VERSION = "dedup_v3"
 PARAMS = {
     "title_same": 0.8,  # same company and a near-identical title ...
     "title_same_text": 0.3,  # ... plus at least some shared text (when both texts are long enough)
@@ -36,7 +36,14 @@ PARAMS = {
 
 _LEGAL = re.compile(r"\b(?:ltd|llc|inc|corp|gmbh|ooo|тов|пп|фоп|group|ukraine|україна)\b\.?", re.IGNORECASE)
 # the same employer written differently by the sources, checked by hand
-_ALIASES = {"Digis (a Fiverr company)": "Digis", "Інфозахист, ТОВ, НВЦ": "Infozahyst"}
+_ALIASES = {
+    "Digis (a Fiverr company)": "Digis",
+    "Інфозахист, ТОВ, НВЦ": "Infozahyst",
+    "NVIDIA Corporation": "NVIDIA",
+    "STARK (STARK Defence)": "STARK Defence",
+    "Eleks": "ELEKS",
+    "Ubiquiti Inc.": "Ubiquiti",
+}
 _LEVELS = [
     (0, r"trainee|intern|стаж|інтерн"),
     (1, r"junior|джуніор|\bjr\b"),

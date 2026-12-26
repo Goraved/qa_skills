@@ -9,6 +9,7 @@ import json
 import re
 from urllib.parse import urlencode
 
+from collector import ats
 from collector.feeds import _ID_PATTERNS, FeedError, Item, content_hash, normalize_text, parse_response
 from collector.redact import redact_obj
 
@@ -203,6 +204,8 @@ def fetch_query(fetcher, q):
     """One query -> (status, items, note). Feeds and API pages are a single GET; DOU's list is a session."""
     if q.kind == "dou_list":
         return fetch_dou_list(fetcher, q.url)
+    if q.kind == "ats_dataset":
+        return ats.fetch(q.url)
     status, body, headers = fetcher.request(q.url)
     if status != 200:
         return status, [], f"HTTP {status}"

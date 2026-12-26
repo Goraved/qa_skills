@@ -69,6 +69,14 @@ def runnable_queries(conn):
         return cur.fetchall()
 
 
+def completed_within(conn, query_id, hours) -> bool:
+    return conn.execute(
+        "select exists(select 1 from query_runs where query_id = %s and coverage_status = 'complete' "
+        "and requested_at > now() - make_interval(hours => %s))",
+        (query_id, hours),
+    ).fetchone()[0]
+
+
 def start_run(conn, trigger) -> int:
     with conn.cursor() as cur:
         cur.execute("insert into collection_runs(trigger) values (%s) returning run_id", (trigger,))

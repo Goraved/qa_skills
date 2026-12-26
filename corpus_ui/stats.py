@@ -12,7 +12,7 @@ from statistics import median
 from collector.dedup import company_key
 
 LEVEL_NAMES = {0: "Trainee / Intern", 1: "Junior", 2: "Middle", 3: "Senior", 4: "Lead / Head"}
-SOURCES = ("dou", "djinni", "robota")
+SOURCES = ("dou", "djinni", "robota", "ats")
 
 
 def _utc(dt):
@@ -201,17 +201,26 @@ def changes(rows, as_of, hours=24):
 
     new: first seen in that day and published in it or shortly before, or with no publication date
     older: first seen in that day, published earlier (we only now reached it)
-    gone: seen in the day before that one and not since
+    gone: seen in the day before that one and not since, while its source was seen again later
     """
     since = _utc(as_of) - timedelta(hours=hours)
     start = backfill_end(rows)
     seen_first = [r for r in rows if _utc(r["first_seen"]) > max(since, start)]
     fresh = lambda r: not r["published"] or _utc(r["published"]) >= since - timedelta(days=2)
+    # a source that was not read since (failed, or read once a day) says nothing about its vacancies being closed
+    sighted = {}
+    for r in rows:
+        sighted[r["source"]] = max(sighted.get(r["source"], since - timedelta(days=36500)), _utc(r["last_seen"]))
     return {
         "since": since,
         "new": [r for r in seen_first if fresh(r)],
         "older": [r for r in seen_first if not fresh(r)],
-        "gone": [r for r in rows if since - timedelta(hours=hours) <= _utc(r["last_seen"]) < since],
+        "gone": [
+            r
+            for r in rows
+            if since - timedelta(hours=hours) <= _utc(r["last_seen"]) < since
+            and _utc(r["last_seen"]) < sighted[r["source"]]
+        ],
     }
 
 
@@ -893,7 +902,7 @@ def salary_levels(rows):
 SEGMENTS = {
     "level": ("Рівень", lambda g: g["levels"]),
     "company": ("Компанія", lambda g: [g["company"]] if g["company"] != "?" else []),
-    "format": ("Формат роботи (Djinni)", lambda g: {r["work_format"] for r in g["rows"] if r["work_format"]}),
+    "format": ("Формат роботи (Djinni, ATS)", lambda g: {r["work_format"] for r in g["rows"] if r["work_format"]}),
     "domain": ("Галузь (Djinni)", lambda g: {r["domain"] for r in g["rows"] if r["domain"]}),
     "source": ("Джерело", lambda g: g["sources"]),
 }
