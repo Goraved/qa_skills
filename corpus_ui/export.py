@@ -13,7 +13,7 @@ import os
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 
-from corpus_ui import guide, stats
+from corpus_ui import data, guide, stats, trends
 
 SOURCES = ("dou", "djinni", "robota", "ats")
 _cursor_ids = itertools.count()
@@ -186,6 +186,11 @@ _RUNS_SQL = (
     "where q.requested_at >= %(frm)s and q.requested_at < %(to)s and (%(src)s::text[] is null or sq.source = any(%(src)s::text[])) "
     "order by q.requested_at, q.id"
 )
+_MARKET_SQL = (
+    "select source, category as market_category, slice as market_slice, metric, period, value as figure, observed_at "
+    "from market_series where period >= %(frm)s and period < %(to)s and (%(src)s::text[] is null or source = any(%(src)s::text[])) "
+    "order by source, category, slice, metric, period"
+)
 
 # name -> (title, what is inside, SQL; None = built from the loaded corpus in Python)
 DATASETS = {
@@ -227,6 +232,14 @@ DATASETS = {
         "Покриття збору",
         "Кожен запит до джерела: статус, кількість записів, чи досягнуто ліміт, покриття. Для оцінки повноти даних за період.",
         _RUNS_SQL,
+    ),
+    "market_series": (
+        "Ринок за місяцями",
+        (
+            "Місячні показники всього ринку зі статистики DOU і Djinni: вакансії, відгуки, зарплати за категоріями й "
+            "досвідом. Фільтр за місяцем показника."
+        ),
+        _MARKET_SQL,
     ),
 }
 
@@ -329,6 +342,7 @@ COLUMN_NAMES = {
         "coverage_status",
         "error",
     ],
+    "market_series": ["source", "market_category", "market_slice", "metric", "period", "figure", "observed_at"],
 }
 
 
@@ -353,6 +367,8 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=F
     """-> (columns, rows). `qa_keys` (a set of (source, external_id)) restricts listing-keyed datasets to the QA-like scope.
     With `stream` the rows are a lazy iterator over a server-side cursor; the caller must stay inside the transaction."""
     start = start or datetime(1970, 1, 1, tzinfo=UTC)
+    if name == "market_series" and not data.has_market(conn):
+        return COLUMN_NAMES[name], iter(()) if stream else []
     if name == "listings":
         cols, rows = listings(conn, corpus_rows, start, end, sources)
         keyed = cols.index("source"), cols.index("external_id")
@@ -368,7 +384,7 @@ def dataset(conn, name, corpus_rows, start, end, sources, qa_keys=None, stream=F
 def count(conn, name, corpus_rows, start, end, sources, qa_keys=None):
     """Rows of a dataset without pulling its texts: SQL datasets keyed by listing send only (source, external_id)."""
     query = datasets()[name][2]
-    if query is None:
+    if query is None or (name == "market_series" and not data.has_market(conn)):
         return len(dataset(conn, name, corpus_rows, start, end, sources, qa_keys)[1])
     start = start or datetime(1970, 1, 1, tzinfo=UTC)
     if "external_id" not in query:
@@ -413,9 +429,80 @@ def _skill_pairs(rows):
     return ["pair", "groups", "pct_of_groups"], [(p["pair"], p["n"], p["pct"]) for p in stats.stacks(rows)["pairs"]]
 
 
-def _ai_levels(rows):
+def _ai_table(rows):
+    """Every share of the AI page in one long table."""
     a = stats.ai(rows)
-    return ["level", "groups", "pct_with_ai"], [(x["level"], x["n"], x["pct"]) for x in a["levels"]]
+    out = [("role", r["key"], r["n"], a["total"], r["pct"]) for r in a["roles"]]
+    out += [("at_work", x["name"], x["n"], x["of"], x["pct"]) for x in (a["software"], a["other"])]
+    for dim in ("levels", "by_type", "by_source", "by_domain"):
+        out += [(dim.removeprefix("by_"), x["name"], x["n"], x["of"], x["pct"]) for x in a[dim]]
+    return ["dimension", "name", "numerator", "denominator", "pct"], out
+
+
+def _ai_levels(rows):
+    return ["level", "groups", "pct_with_ai"], [(x["name"], x["of"], x["pct"]) for x in stats.ai(rows)["levels"]]
+
+
+def _ai_profile(rows):
+    cols = ["skill", "groups", "pct_with_ai", "pct_without_ai", "pct_without_ai_same_size"]
+    return cols, [(x["skill"], x["n"], x["here"], x["rest"], x["same"]) for x in stats.ai(rows)["profile"]]
+
+
+def _market_year(_rows, series=()):
+    cols = ["market_category", "vacancies_now", "vacancies_year_ago", "pct_change"]
+    cols += ["applications_per_vacancy", "applications_per_vacancy_year_ago", "months_now", "months_year_ago"]
+    if not (y := trends.year(series)):
+        return cols, []
+    months = ["; ".join(m[:7] for m in y[k]) for k in ("now", "before")]
+    whole = [
+        (f"{who}: {part}", x["now"], x["before"], x["pct"], None, None, *months)
+        for who, split in (("*", y["market"]), (trends.QA, y["qa"]))
+        for part, x in (("all", split["all"]), ("defence", split["defence"]), ("without defence", split["rest"]))
+    ]
+    whole += [(f"QA: {x['name']}", x["now"], x["before"], x["pct"], None, None, *months) for x in y["experience"]]
+    for who, r in (("*", y["remote"]["market"]), (trends.QA, y["remote"]["qa"])):
+        for part, x in (("remote", r["all"]), ("remote without defence", r["rest"])) if r else ():
+            whole.append((f"{who}: {part}", x["now"], x["before"], x["pct"], None, None, *months))
+    return cols, whole + [
+        (c["category"], c["now"], c["before"], c["pct"], c["applications"], c["applications_before"], *months)
+        for c in y["categories"]
+    ]
+
+
+def _qa_fit(_rows, series=()):
+    cols = ["market_category", "dimension", "name", "candidates_now", "vacancies_per_month", "applications_per_vacancy"]
+    return cols, [
+        (fit["name"], dim, x["name"], x["candidates"], x["vacancies"], x["applications"])
+        for fit in trends.qa_fit(series)
+        for dim in ("years", "formats")
+        for x in fit[dim]
+    ]
+
+
+def _candidates(_rows, series=()):
+    keys = (
+        "day",
+        "name",
+        "candidates",
+        "vacancies",
+        "per_vacancy",
+        "applications",
+        "low",
+        "high",
+        "hired",
+        "want_low",
+        "want_high",
+    )
+    cols = [
+        "day",
+        "market_category",
+        "candidates_now",
+        "vacancies_now",
+        "candidates_per_vacancy",
+    ]
+    cols += ["applications_per_vacancy", "offered_salary_low", "offered_salary_high", "hired_salary_median"]
+    cols += ["expected_salary_low", "expected_salary_high"]
+    return cols, [tuple(b[k] for k in keys) for b in trends.balance(series)]
 
 
 def _companies_table(rows):
@@ -504,10 +591,10 @@ def _quality_table(rows):
     )
 
 
-def _insights_table(rows):
+def _insights_table(rows, series=()):
     return (
         ["key", "value", "label", "text", "numerator", "denominator", "caveat"],
-        [(i["key"], i["value"], i["label"], i["text"], i["n"], i["of"], i["caveat"]) for i in stats.insights(rows)],
+        [(i["key"], i["value"], i["label"], i["text"], i["n"], i["of"], i["caveat"]) for i in insights(rows, series)],
     )
 
 
@@ -570,17 +657,33 @@ def _skill_trend_table(rows):
     return ["day", "skill", "groups", "active_groups", "pct_of_groups"], stats.skill_trend(rows)
 
 
+def insights(rows, series=(), ai=None) -> list[dict]:
+    """`ai` is stats.ai(rows) when the caller has it already. Findings of the dashboard, its CSV and the PDF report: the corpus first, then the whole market and AI."""
+    market = {f["key"]: f for f in trends.findings(series)}
+    first = [f for key, f in market.items() if key == "qa_year"]
+    ai = ai or stats.ai(rows)
+    found = stats.insights(rows, first, ai)
+    if not found:
+        return found
+    return found + [f for key, f in market.items() if key != "qa_year"] + stats.ai_findings(rows, ai)
+
+
 TABLE_ABOUT = {
     "vacancies": "Один рядок на вакансію без дублів: компанія, рівні, місто, зарплата, навички. Найзручніше для зведених таблиць.",
     "skill_trend": "День × навичка: у скількох активних вакансіях вона була. Для графіків динаміки.",
     "timeline": "Нові та активні оголошення за днями.",
-    "insights": "Висновки з головної сторінки з чисельником і знаменником.",
+    "insights": "Висновки про вакансії, ринок і AI. Коли value — зміна за рік (зі знаком), numerator і denominator — вакансій тепер і рік тому.",
     "skills": "Навички та частка вакансій, із розбивкою за сайтами.",
     "levels": "Навичка × рівень.",
     "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
     "stack_languages": "Фреймворк: лише JS/TS, лише Python, обидві, інша мова, жодної. Без перетинів.",
     "skill_pairs": "Найчастіші пари навичок.",
-    "ai_levels": "Згадки AI за рівнями.",
+    "ai": "Що означає AI у вакансіях (робота з ним, тестування, перевірка) і частки за рівнем, типом компанії, сайтом.",
+    "ai_levels": "Частка вакансій з AI за рівнями, лише тестування софту.",
+    "ai_profile": "Навички, які з AI просять частіше чи рідше, ніж у вакансіях без AI з таким самим обсягом вимог.",
+    "market_year": "DOU: категорії за рік, QA за досвідом, віддалена робота, ринок з оборонними компаніями й без. Період сторінки не впливає.",
+    "candidates": "Djinni: кандидатів на вакансію, відгуки, зарплати й очікування за категоріями. Період сторінки не впливає.",
+    "qa_fit": "Djinni, QA Manual і QA Automation: кандидати, вакансії й відгуки за досвідом і форматом роботи.",
     "companies": "Роботодавці (без агенцій і NDA): тип, кількість вакансій і головні навички.",
     "competition": "Перегляди й відгуки Djinni за зрізами.",
     "market": "Рівні, ролі, компанії та поля Djinni.",
@@ -597,7 +700,12 @@ TABLES = {
     "stack_matrix": _stack_matrix,
     "stack_languages": _stack_languages,
     "skill_pairs": _skill_pairs,
+    "ai": _ai_table,
     "ai_levels": _ai_levels,
+    "ai_profile": _ai_profile,
+    "market_year": _market_year,
+    "candidates": _candidates,
+    "qa_fit": _qa_fit,
     "companies": _companies_table,
     "competition": _competition_table,
     "market": _market_table,
@@ -605,8 +713,12 @@ TABLES = {
 }
 
 
-def table_csv(name, rows):
-    return to_csv(*TABLES[name](rows))
+_WITH_MARKET = {"insights", "market_year", "candidates", "qa_fit"}
+
+
+def table(name, rows, series=()):
+    """-> (columns, rows) of one analytics table; some also need data.market_series()."""
+    return TABLES[name](rows, series) if name in _WITH_MARKET else TABLES[name](rows)
 
 
 class _Sink(io.RawIOBase):
@@ -638,8 +750,8 @@ def _counted(rows, counts, key):
         yield r
 
 
-def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
-    """Everything for the period as one zip, produced as byte chunks: the six raw datasets (read through server-side
+def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta, series=()):
+    """Everything for the period as one zip, produced as byte chunks: the raw datasets (read through server-side
     cursors), the analytics tables and a README with the row counts."""
     scoped = [
         r
@@ -656,8 +768,8 @@ def bundle(conn, corpus_rows, start, end, sources, qa_keys, meta):
                     f.write(chunk)
                     if data := sink.drain():
                         yield data
-        for name, build in TABLES.items():
-            cols, rows = build(scoped)
+        for name in TABLES:
+            cols, rows = table(name, scoped, series)
             counts[f"analytics/{name}.csv"] = len(rows)
             z.writestr(f"analytics/{name}.csv", to_csv(cols, rows))
         z.writestr("data_dictionary.csv", to_csv(["column", "meaning"], guide.COLUMNS.items()))

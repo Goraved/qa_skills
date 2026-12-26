@@ -7,11 +7,12 @@ import os
 import statistics
 import sys
 
-from collector import db, storage
+from collector import db, market, storage
 
 MAX_AGE_HOURS = 14  # collect runs 3x/day (~7 h apart); 14 h = two missed runs
 MIN_DROP_RATIO = 0.5  # latest ok run saw < half of the recent median
 HISTORY = 7
+MARKET_MAX_AGE_HOURS = 72  # read once a day; the sites drop their oldest month, so a long gap loses data
 
 
 def check(conn) -> list[str]:
@@ -48,9 +49,25 @@ def check_space(conn) -> list[str]:
     return [f"database is at {s['share']}% of the limit ({storage.mb(s['limit'] - s['bytes'])} free)"]
 
 
+def check_market(conn) -> list[str]:
+    """The collect job goes on when the market pages fail, so a lasting failure must turn red here."""
+    if not conn.execute("select to_regclass('market_series') is not null").fetchone()[0]:
+        return []  # the collect job has not applied the migration yet
+    ages = dict(
+        conn.execute("select source, extract(epoch from now() - max(observed_at)) / 3600 from market_series group by 1")
+    )
+    return [
+        f"market figures of {source} are {ages[source]:.0f} h old (limit {MARKET_MAX_AGE_HOURS} h)"
+        if source in ages
+        else f"no market figures of {source} yet"
+        for source in market.allowed(conn)
+        if ages.get(source, MARKET_MAX_AGE_HOURS + 1) > MARKET_MAX_AGE_HOURS
+    ]
+
+
 def main() -> int:
     conn = db.connect(os.environ["DATABASE_URL"])
-    problems = check(conn) + check_space(conn)
+    problems = check(conn) + check_space(conn) + check_market(conn)
     for p in problems:
         print(f"UNHEALTHY: {p}")
     if not problems:

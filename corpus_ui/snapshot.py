@@ -13,13 +13,21 @@ from datetime import datetime
 from pathlib import Path
 
 from collector import db, dedup, skills, storage
-from corpus_ui import data, stats
+from corpus_ui import ai_role, data, stats
 
 MAX_BYTES = 8 * 1024 * 1024  # a snapshot bigger than this is not worth its place in the database
 _CODE = hashlib.sha256(
     b"".join(
         Path(m).read_bytes()
-        for m in (data.__file__, dedup.__file__, skills.__file__, stats.__file__, stats.REVIEWED_FILE, __file__)
+        for m in (
+            ai_role.__file__,
+            data.__file__,
+            dedup.__file__,
+            skills.__file__,
+            stats.__file__,
+            stats.REVIEWED_FILE,
+            __file__,
+        )
     )
 ).hexdigest()[:12]
 _FINGERPRINT = (
@@ -64,7 +72,8 @@ def unpack(v):
 
 
 def fingerprint(conn) -> str:
-    return _CODE + ":" + conn.execute(_FINGERPRINT).fetchone()[0]
+    market = "select max(observed_at)::text from market_series" if data.has_market(conn) else "select null"
+    return f"{_CODE}:{conn.execute(_FINGERPRINT).fetchone()[0]}:{conn.execute(market).fetchone()[0]}"
 
 
 def save(conn) -> int:
@@ -84,15 +93,20 @@ def save(conn) -> int:
     return len(body)
 
 
-def load(conn) -> dict:
-    """The stored corpus when it is current, otherwise data.load()."""
+def stored(conn, mark) -> dict | None:
+    """The stored corpus if it describes the data as `mark`, a fingerprint(), does; otherwise None."""
     if conn.execute("select to_regclass('report_cache') is not null").fetchone()[0]:
         row = conn.execute("select fingerprint, body from report_cache where key = 'corpus'").fetchone()
-        if row and row[0] == fingerprint(conn):
+        if row and row[0] == mark:
             corpus = unpack(json.loads(zlib.decompress(row[1])))
             corpus["storage"] = storage.status(conn)
             return corpus
-    return data.load(conn)
+    return None
+
+
+def load(conn) -> dict:
+    """The stored corpus when it is current, otherwise data.load()."""
+    return stored(conn, fingerprint(conn)) or data.load(conn)
 
 
 def main() -> int:

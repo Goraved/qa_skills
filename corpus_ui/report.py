@@ -15,7 +15,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
-from corpus_ui import stats
+from corpus_ui import export, stats
 
 _FONTS = os.path.join(os.path.dirname(__file__), "fonts")
 for _name, _file in (("DV", "DejaVuSans.ttf"), ("DV-B", "DejaVuSans-Bold.ttf"), ("DVS-B", "DejaVuSerif-Bold.ttf")):
@@ -120,9 +120,9 @@ def note(text):
 
 
 # ------------------------------------------------------------------------------------------- sections
-def findings(rows):
+def findings(rows, series):
     out = []
-    for f in stats.insights(rows):
+    for f in export.insights(rows, series):
         out.append(
             KeepTogether(
                 [
@@ -133,7 +133,10 @@ def findings(rows):
                                 [
                                     P(f["label"], ParagraphStyle("fl", parent=BODY, fontName="DV-B")),
                                     P(f["text"]),
-                                    note(f"{f['n']} з {f['of']}" + (f" · {f['caveat']}" if f["caveat"] else "")),
+                                    note(
+                                        (f.get("basis") or f"{f['n']} з {f['of']}")
+                                        + (f" · {f['caveat']}" if f["caveat"] else "")
+                                    ),
                                 ],
                             ]
                         ],
@@ -235,14 +238,14 @@ def stacks_section(rows):
 
 def ai_section(rows):
     a = stats.ai(rows)
-    body = [[x["level"], x["n"], f"{x['pct']}%"] for x in a["levels"]]
-    src = [[x["source"], x["n"], f"{x['pct']}%"] for x in a["by_source"]]
+    body = [[x["name"], x["of"], f"{x['pct']}%"] for x in a["levels"]]
+    src = [[x["name"], x["of"], f"{x['pct']}%"] for x in a["by_source"]]
     half = (WIDTH - 8 * mm) / 2
     two = Table(
         [
             [
                 table(["Рівень", "Груп", "З AI"], body, [half - 34 * mm, 16 * mm, 18 * mm], align_right=(1, 2)),
-                table(["Джерело", "Оголошень", "З AI"], src, [half - 40 * mm, 22 * mm, 18 * mm], align_right=(1, 2)),
+                table(["Джерело", "Груп", "З AI"], src, [half - 40 * mm, 22 * mm, 18 * mm], align_right=(1, 2)),
             ]
         ],
         colWidths=[half + 4 * mm, half + 4 * mm],
@@ -252,11 +255,14 @@ def ai_section(rows):
         heading(
             "AI у вакансіях",
             note(
-                f"Інструменти AI чи тестування AI: {a['uses']} із {a['total']} груп ({fmt(a['uses_pct'])}%). Лише слово «AI» без інструментів: "
-                f"{fmt(a['mention_pct'])}%."
+                f"Просять працювати з AI або тестувати його {a['uses']} із {a['total']} груп ({fmt(a['uses_pct'])}%). "
+                f"У тестуванні софту {fmt(a['software']['pct'])}%, в оборонних, військових і hardware-вакансіях "
+                f"{fmt(a['other']['pct'])}%. Рівні пораховано лише за вакансіями з тестування софту."
             ),
             Spacer(1, 4),
             two,
+            Spacer(1, 8),
+            bars(a["roles"]),
             Spacer(1, 8),
             bars(a["tools"], limit=10),
         )
@@ -428,7 +434,7 @@ def method_section():
     ]
 
 
-def build(rows, coverage, meta):
+def build(rows, coverage, meta, series=()):
     """-> PDF bytes. `rows` are already filtered by period, scope and sources; `meta` describes that filter."""
     buf = io.BytesIO()
     doc = BaseDocTemplate(
@@ -489,7 +495,7 @@ def build(rows, coverage, meta):
     else:
         story += [
             heading("Головне", Spacer(1, 2)),
-            *findings(rows),
+            *findings(rows, series),
             *skills_section(rows),
             *levels_section(rows),
             *stacks_section(rows),

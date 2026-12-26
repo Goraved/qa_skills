@@ -1,28 +1,89 @@
 """Local analytics UI over the corpus in Postgres: `python -m corpus_ui` (DATABASE_URL in the environment)."""
 
+import hashlib
 import json
 import os
 import re
+import threading
 import time
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
 import psycopg
-from flask import Flask, Response, abort, render_template, request, send_from_directory
+from flask import Flask, Response, abort, g, render_template, request, send_from_directory, url_for
 from werkzeug.exceptions import HTTPException
 
 from collector import db
-from corpus_ui import export, guide, report, snapshot, stats
+from corpus_ui import ai_role, data, export, guide, snapshot, stats, trends
 
 ROOT = Path(__file__).resolve().parent.parent
 # Static files live in public/ because Vercel serves that folder from its CDN; Flask serves the same folder locally.
 app = Flask(__name__, static_folder=str(ROOT / "public" / "static"))
 _cache = {"at": 0, "value": None}
+_refresh = threading.Lock()
+CHECK_SECONDS = 60  # how long a copy of the corpus, and a page made from it, is used without asking the database
+CATCH_UP_SECONDS = 1800  # a collection run changes the data for minutes before its last step stores the new snapshot
+PAGES_MAX, PAGE_MAX_BYTES = 128, 256 * 1024  # rendered answers kept in memory: at most 32 MB
 DOU_SALARY_REPORTS = (
     ("Літо 2026", "https://dou.ua/lenta/articles/salary-report-qa-summer-2026/"),
     ("Літо 2025", "https://dou.ua/lenta/articles/salary-report-qa-summer-2025/"),
 )
+
+
+def _asset_version():
+    """Changes with the styles and the script, so browsers may keep them for long (see vercel.json)."""
+    try:
+        files = [(ROOT / "public" / "static" / name).read_bytes() for name in ("ui.css", "ui.js")]
+    except OSError:  # the host may keep public/ on its CDN only
+        return os.environ.get("VERCEL_GIT_COMMIT_SHA", "")[:10]
+    return hashlib.sha256(b"".join(files)).hexdigest()[:10]
+
+
+ASSETS = _asset_version()
+
+
+@app.template_global()
+def asset(name):
+    return url_for("static", filename=name, **({"v": ASSETS} if ASSETS else {}))
+
+
+def _page_key():
+    """Everything a page depends on besides the corpus: its address, the host it prints and today's date."""
+    return request.host_url, request.path, request.query_string, datetime.now(UTC).date()
+
+
+@app.before_request
+def kept_page():
+    """The same address asked again within a minute is answered from memory: rendering is the costly part of a page."""
+    entry = _cache.get("pages", {}).get(_page_key()) if request.method == "GET" else None
+    if entry and time.time() - entry[0] < CHECK_SECONDS:
+        g.kept = True
+        return Response(entry[1], headers=entry[2])
+    return None
+
+
+# Flask runs these from the last one to the first, so this one sees the finished page
+@app.after_request
+def keep_page(resp):
+    if (
+        request.method != "GET"
+        or resp.status_code != 200
+        or resp.is_streamed
+        or request.endpoint in ("static", "favicon")
+    ):
+        return resp
+    pages = _cache.get("pages")
+    if pages is not None and not g.get("kept") and len(body := resp.get_data()) <= PAGE_MAX_BYTES:
+        pages[_page_key()] = (time.time(), body, list(resp.headers))
+        while len(pages) > PAGES_MAX:
+            try:
+                pages.popitem(last=False)
+            except KeyError:  # another thread emptied it first
+                break
+    resp.add_etag()
+    return resp.make_conditional(request)  # a reader who has this very page gets 304 without the body
 
 
 # between two tags, and after <br>: where a text extractor that just drops tags would glue two values into one
@@ -32,7 +93,7 @@ _GLUE = re.compile(r"(</[a-z][a-z0-9]*>)(?=<[a-z])|(<br>)")
 @app.after_request
 def separate_values(resp):
     """Scripts and agents read the text of a page, so neighbouring cells and figures need a space between them."""
-    if resp.mimetype == "text/html" and not resp.is_streamed:
+    if resp.mimetype == "text/html" and not resp.is_streamed and not g.get("kept"):
         resp.set_data(_GLUE.sub(r"\1\2 ", resp.get_data(as_text=True)))
     return resp
 
@@ -65,19 +126,50 @@ def connect():
     url = os.environ.get("DATABASE_URL")
     if not url:
         abort(503, "Сайт не налаштовано: немає змінної середовища DATABASE_URL.")
-    return db.connect(url)
+    return db.connect(url, connect_timeout=5)
 
 
 def corpus():
-    """One snapshot per 60 s; the corpus changes a few times a day."""
-    if time.time() - _cache["at"] > 60:  # no forced reload from the URL: anonymous visitors could hammer the DB
-        conn = connect()
-        try:
-            _cache["value"] = snapshot.load(conn)
-        finally:
-            conn.close()
-        _cache["at"] = time.time()
-    return _cache["value"]
+    """The corpus in memory. Once a minute one request asks the database whether it changed, a few times a day it did;
+    the others go on with the copy they have. No forced reload from the URL: visitors could hammer the database."""
+    if time.time() - _cache["at"] <= CHECK_SECONDS:
+        return _cache["value"]
+    have = _cache["value"] is not None
+    if not _refresh.acquire(blocking=not have):
+        return _cache["value"]
+    try:
+        if time.time() - _cache["at"] > CHECK_SECONDS:  # not done while this request waited
+            if time.time() - _cache.get("failed", 0) < 5:  # those who waited must not each wait for a dead database
+                raise psycopg.OperationalError("the database did not answer a moment ago")
+            try:
+                _reload()
+            except psycopg.Error:
+                if not have:
+                    _cache["failed"] = time.time()
+                    raise
+                app.logger.exception("the database does not answer, the last copy stays")
+            _cache["at"] = time.time()
+        return _cache["value"]
+    finally:
+        _refresh.release()
+
+
+def _reload():
+    conn = connect()
+    try:
+        mark = snapshot.fingerprint(conn)
+        if mark == _cache.get("mark"):
+            return
+        value = snapshot.stored(conn, mark)
+        if value is None:
+            behind = _cache.setdefault("behind", time.time())
+            if _cache["value"] is not None and time.time() - behind < CATCH_UP_SECONDS:
+                return  # collection is running: rebuilding everything each minute would load the database it writes to
+            value = data.load(conn)
+    finally:
+        conn.close()
+    _cache.update(value=value, mark=mark, pages=OrderedDict())
+    _cache.pop("behind", None)
 
 
 def filters():
@@ -158,7 +250,7 @@ def presets():
 def qs(**over):
     """The current scope and period as a query string, so navigation keeps them; `over` adds or replaces keys."""
     p = {
-        "scope": request.args.get("scope", "qa"),
+        "scope": "all" if request.args.get("scope") == "all" else "",  # the default is left out: one page, one address
         "from": request.args.get("from", ""),
         "to": request.args.get("to", ""),
     }
@@ -169,7 +261,8 @@ def qs(**over):
         for k, v in request.args.items(multi=True)
         if over and k in ("q", "source", "cat", "level", "remote", "by", "v", "age") and v
     ]
-    return "?" + urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
+    query = urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
+    return "?" + query if query else ""
 
 
 @app.template_filter("uk")
@@ -184,6 +277,8 @@ def age(published):
     return "" if days is None else "сьогодні" if days == 0 else f"{days} дн. тому"
 
 
+app.jinja_env.filters["signed"] = trends.signed
+app.jinja_env.filters["span"] = trends.span
 app.jinja_env.filters["level"] = stats.LEVEL_NAMES.get
 app.jinja_env.filters["company_type"] = stats.COMPANY_TYPES.get
 app.jinja_env.globals["small_sample"] = stats.MIN_GROUPS  # a share of fewer is marked as a small sample
@@ -191,7 +286,7 @@ app.jinja_env.globals["small_sample"] = stats.MIN_GROUPS  # a share of fewer is 
 
 @app.template_filter("thousands")
 def thousands(value):
-    return f"{value:,}".replace(",", " ") if isinstance(value, int) else value
+    return "—" if value is None else f"{value:,}".replace(",", " ") if isinstance(value, int) else value
 
 
 def _custom_period():
@@ -232,7 +327,8 @@ NAV = (
         ("/skills", "Навички", "частка вакансій із кожною навичкою"),
         ("/levels", "Рівні", "навички за рівнем"),
         ("/stacks", "Стеки автоматизації", "фреймворк × мова, пари технологій"),
-        ("/ai", "AI", "де й як просять AI"),
+        ("/trends", "Динаміка ринку", "вакансії й відгуки за три роки, категорії, досвід, кандидати на вакансію"),
+        ("/ai", "Вплив AI", "що означає AI у вакансіях, чим вони відрізняються і що сталося з ринком"),
         ("/companies", "Компанії", "роботодавці за кількістю вакансій"),
         ("/compare", "Порівняння", "рівень, компанія чи сегмент проти решти ринку"),
         ("/competition", "Конкуренція", "перегляди й відгуки на Djinni"),
@@ -347,7 +443,7 @@ def overview():
         }
         for m in s["matrix"]
     ]
-    m = stats.market(rows)
+    m, a = stats.market(rows), stats.ai(rows)
     skills = stats.skill_table(rows)["rows"][:10]
     share = lambda name: stats.pct(sum(1 for g in info.values() if name in g["skills"]), len(info))
     finished = next((r[3] for r in c["runs"] if r[4] == "ok" and r[3]), None)
@@ -355,7 +451,7 @@ def overview():
     kpis = {
         "auto_pct": share("Test automation"),
         "manual_pct": share("Manual testing"),
-        "ai_pct": stats.ai(rows)["uses_pct"],
+        "ai_pct": a["uses_pct"],
         "groups": len(info),
         "listings": len(rows),
         "companies": len({g["employer"] for g in info.values() if g["employer"]}),
@@ -365,7 +461,7 @@ def overview():
         k=kpis,
         stale=round(age) if age > STALE_HOURS else None,
         f=f,
-        findings=stats.insights(rows),
+        findings=export.insights(rows, c["market"], a),
         fw=fw,
         m=m,
         skills=[
@@ -467,14 +563,55 @@ def stacks():
 
 @app.route("/ai")
 def ai():
-    _c, _f, rows = scoped()
-    a = stats.ai(rows)
+    c, _f, rows = scoped()
+    y, a = trends.year(c["market"]), stats.ai(rows)
+    ai_ml = {"ai": (trends.AI_ML, "", "vacancies"), "all": ("", "", "vacancies")}
     return render_template(
         "ai.html",
         a=a,
-        ai_levels=[{"name": x["level"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["levels"] if x["n"]],
-        ai_sources=[{"name": x["source"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["by_source"]],
-        ai_domains=[{"name": x["domain"], "n": x["k"], "of": x["n"], "pct": x["pct"]} for x in a["by_domain"]],
+        findings=stats.ai_findings(rows, a),
+        roles=stats.AI_ROLES,
+        measured=ai_role.MEASURED,
+        y=y,
+        # both lines start from 100 at the year-ago months, because one is forty times bigger than the other
+        growth=trends.lines(c["market"], ai_ml, base=y["before"]) if y else None,
+    )
+
+
+@app.route("/trends", endpoint="trends")
+def trends_page():
+    market = corpus()["market"]
+    y = trends.year(market)
+    qa, everything = (trends.QA, "", "vacancies"), ("", "", "vacancies")
+    rate = "applications_per_vacancy"
+    balance, fits = trends.balance(market), trends.qa_fit(market)
+    return render_template(
+        "trends.html",
+        y=y,
+        findings=trends.findings(market),
+        balance=balance,
+        volume=trends.lines(market, {"qa": qa, "all": everything}, base=y["before"]) if y else None,
+        rates=trends.lines(market, {"qa": (trends.QA, "", rate), "all": ("", "", rate)}),
+        # the map of the market: how demand changed against how crowded a vacancy is; the table below has the same figures
+        chart=[
+            {
+                "name": x["category"],
+                "x": x["pct"],
+                "y": x["applications"],
+                "n": x["now"],
+                "main": x["category"] == trends.QA,
+            }
+            for x in y["categories"]
+            if x["applications"]
+        ]
+        if y
+        else [],
+        defence=trends.shares(market, {"qa": trends.QA, "all": ""}, trends.DEFENCE),
+        remote=trends.shares(market, {"qa": trends.QA, "all": ""}, trends.REMOTE),
+        fits=fits,
+        bands=trends.pay_bands(fits),
+        pay=[b for b in balance if b["key"].startswith("qa_") and b["want_low"] and b["low"] and b["high"]],
+        djinni=trends.lines(market, {"manual": ("qa_manual", "", rate), "auto": ("qa_automation", "", rate)}, "djinni"),
     )
 
 
@@ -722,7 +859,10 @@ def export_csv(name):
 def export_zip():
     f, c, conn = filters(), corpus(), connect()
     zipped = _streamed(
-        lambda: export.bundle(conn, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), _meta(c, f)), conn
+        lambda: export.bundle(
+            conn, c["rows"], f["start"], f["end"], f["sources"], _qa_keys(c, f), _meta(c, f), c["market"]
+        ),
+        conn,
     )
     return _file(zipped, "application/zip", f"qa_skills_{_label()}.zip")
 
@@ -731,9 +871,9 @@ def export_zip():
 def table_csv(name):
     if name not in export.TABLES:
         abort(404)
-    _c, f, rows = scoped()
+    c, f, rows = scoped()
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
-    return _csv(name, *export.TABLES[name](rows))
+    return _csv(name, *export.table(name, rows, c["market"]))
 
 
 @app.route("/report")
@@ -753,7 +893,13 @@ def report_page():
 
 @app.route("/report.pdf")
 def report_pdf():
+    from corpus_ui import report  # a third of the start-up time, and only this address needs it
+
     c, f = corpus(), filters()
     rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
-    return _file(report.build(rows, c["coverage"], _meta(c, f)), "application/pdf", f"qa_skills_report_{_label()}.pdf")
+    return _file(
+        report.build(rows, c["coverage"], _meta(c, f), c["market"]),
+        "application/pdf",
+        f"qa_skills_report_{_label()}.pdf",
+    )

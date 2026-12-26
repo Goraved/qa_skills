@@ -180,6 +180,18 @@ pre.code{background:var(--raised);border:1px solid var(--line);border-radius:var
 .shares li{white-space:nowrap}.shares b{font-variant-numeric:tabular-nums}
 .levels-quick{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;margin:0 0 var(--s5)}
 /* ---------- bars: HTML so they reflow, are selectable and readable by screen readers ---------- */
+/* paired bars and salary ranges: two series, always with a legend and the number at the end of the bar */
+.key{display:inline-block;width:14px;height:10px;border-radius:3px;background:var(--acc)}.key.b{background:var(--hot)}
+.pairs{list-style:none;margin:var(--s2) 0 0;padding:0}
+.pairs li{display:grid;grid-template-columns:minmax(6rem,11rem) minmax(0,1fr);gap:var(--s3);align-items:center;padding:var(--s2) 0}
+.pairs .two{display:grid;gap:2px}
+.pairs .trk,.pairs .rng{display:flex;align-items:center;gap:var(--s2);font-size:.875rem;line-height:1.2}
+.pairs .trk i,.pairs .rng i{height:10px;background:var(--acc);flex:none;min-width:2px}
+.pairs .trk i{width:calc(var(--w)*(100% - 4rem)/100);border-radius:0 4px 4px 0}
+.pairs .rng i{width:calc(var(--w)*(100% - 7rem)/100);margin-left:calc(var(--l)*(100% - 7rem)/100);border-radius:4px}
+.pairs .b i{background:var(--hot)}
+.pairs b{font-weight:600;white-space:nowrap}
+@media (max-width:640px){.pairs li{grid-template-columns:minmax(0,1fr);gap:var(--s1)}}
 .bars{list-style:none;margin:var(--s2) 0 0;padding:0}
 .bars li{display:grid;grid-template-columns:minmax(7rem,12rem) minmax(4rem,1fr) 4.5rem;grid-template-areas:"lbl trk val";gap:var(--s1) var(--s3);align-items:center;padding:var(--s1) 0;min-height:32px}
 .bars .lbl{grid-area:lbl;overflow-wrap:anywhere;line-height:1.35}
@@ -207,9 +219,13 @@ pre.code{background:var(--raised);border:1px solid var(--line);border-radius:var
 
 /* ---------- svg charts: drawn at the real width, so text keeps its size on a phone ---------- */
 .chart svg{width:100%;height:auto;display:block;overflow:visible}
+/* the place of a chart that is not drawn yet, so the page does not jump */
+[data-series]:empty,#scatter:empty{min-height:276px}[data-map]:empty{min-height:380px}
 .chart .axis{stroke:var(--line-strong);stroke-width:1}
 .chart .grid-l{stroke:var(--line);stroke-width:1}
+.ref{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:6 4}
 .chart text{fill:var(--mut);font:13px var(--sans)}
+[data-map] text{font-size:12px}[data-map] text.main{font-weight:700;fill:var(--ink)}
 .chart .pt{cursor:pointer;stroke:var(--surface);stroke-width:1.5}
 .chart .pt:hover,.chart .pt:focus-visible{stroke:var(--ink);stroke-width:2.5;outline:none}
 .legend{display:flex;gap:var(--s3);flex-wrap:wrap;margin:var(--s2) 0;font-size:.875rem}

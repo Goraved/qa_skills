@@ -14,7 +14,7 @@
 {% endfor %}- [skill_trend]({{ base }}/table/skill_trend.csv): CSV, росте з історією. {{ tables['skill_trend'] }}
 - [Усі вакансії]({{ base }}/table/vacancies.csv): CSV, сотні КБ. {{ tables['vacancies'] }} З адресою вакансії.
 - [Усі оголошення]({{ base }}/export/listings.csv): CSV, сотні КБ. {{ datasets['listings'][1] }}
-{% for name in ['query_runs', 'groups', 'observations', 'skills', 'raw_items'] %}{% set title, about, _sql = datasets[name] %}- [{{ title }}]({{ base }}/export/{{ name }}.csv): CSV, {{ 'мегабайти' if name in ('skills', 'raw_items') else 'сотні КБ' }}. {{ about }}
+{% for name in ['market_series', 'query_runs', 'groups', 'observations', 'skills', 'raw_items'] %}{% set title, about, _sql = datasets[name] %}- [{{ title }}]({{ base }}/export/{{ name }}.csv): CSV, {{ 'мегабайти' if name in ('skills', 'raw_items') else 'сотні КБ' }}. {{ about }}
 {% endfor %}
 Опис кожної колонки: {{ base }}/guide
 
@@ -40,6 +40,8 @@
 
 {% for since, what in widened() %}- З {{ since.astimezone(utc).strftime('%d.%m.%Y') }} у зборі {{ what }}: стрибок того дня — розширення покриття, а не ринку.
 {% endfor %}
+- Зміни за рік (`market_year`, `insights` з ключами `*_year`) стосуються всього DOU, а не цього корпусу; параметри адреси на них не впливають.
+- «AI у роботі» означає, що просять працювати з AI або тестувати його; AI в описі компанії окремо (роль `context` у файлі `ai`).
 - Рівень і роль беруться з назви вакансії; `level_from_experience` — орієнтовна здогадка, не факт.
 - Поля `*_from_text` прочитані з тексту й можуть помилятися; поля без суфікса — те, що вказало джерело.
 - `deftech` — позначка поверх `company_type`, лише там, де це каже джерело; порожньо означає «невідомо», а не «ні».

@@ -4,7 +4,7 @@ import re
 
 from collector import dedup, storage
 from collector.skills import choose_text
-from corpus_ui import stats
+from corpus_ui import ai_role, stats
 
 QA_TITLE = re.compile(r"\bqa\b|\baqa\b|\bqc\b|sdet|quality|test|тест|якост|перевір", re.IGNORECASE)
 # titles that are clearly about software testing; enough on their own when the text is only a 250-char snippet
@@ -96,6 +96,37 @@ def experience_from_text(text: str) -> float | None:
     return None
 
 
+def texts(conn) -> dict[tuple[str, str], str]:
+    """(source, external_id) -> the longest text we have of the current version."""
+    return {
+        (s, e): choose_text(payload, description)[0]
+        for s, e, payload, description in conn.execute(
+            "select l.source, l.external_id, r.payload, d.payload->>'description' from listings l "
+            "join raw_items r on r.source = l.source and r.external_id = l.external_id and r.content_hash = l.current_hash "
+            "left join listing_details d on d.source = l.source and d.external_id = l.external_id "
+            "and d.for_content_hash = l.current_hash"
+        )
+    }
+
+
+def has_market(conn) -> bool:
+    """The site may be deployed before the collector has applied the migration."""
+    return conn.execute("select to_regclass('market_series') is not null").fetchone()[0]
+
+
+def market_series(conn) -> list[tuple]:
+    """(source, category, slice, metric, 'YYYY-MM-DD', value) of the market-wide figures; [] before the first collection.
+
+    Of the daily snapshots (*_now) only the last week: they add hundreds of rows a day, and the pages show one day.
+    The whole history is in the export."""
+    if not has_market(conn):
+        return []
+    return conn.execute(
+        "select source, category, slice, metric, period::text, value::float8 from market_series "
+        "where right(metric, 4) <> '_now' or period > (select max(period) from market_series) - 7 order by 1, 2, 3, 4, 5"
+    ).fetchall()
+
+
 def load(conn) -> dict:
     facts = {f.key: f for f in dedup.load_facts(conn, texts=False)}
     run_id = conn.execute("select match_run_id from vacancy_match_latest").fetchone()
@@ -153,15 +184,7 @@ def load(conn) -> dict:
             "and (payload->'company_tags')::text like '%DefTech%'"
         )
     } - {None}
-    texts = {
-        (s, e): (payload, description)
-        for s, e, payload, description in conn.execute(
-            "select l.source, l.external_id, r.payload, d.payload->>'description' from listings l "
-            "join raw_items r on r.source = l.source and r.external_id = l.external_id and r.content_hash = l.current_hash "
-            "left join listing_details d on d.source = l.source and d.external_id = l.external_id "
-            "and d.for_content_hash = l.current_hash"
-        )
-    }
+    full = texts(conn)
     published, source_date = {}, {}
     rows = []
     for s, e, title, url, first, last, pub, raw_date in conn.execute(
@@ -177,7 +200,7 @@ def load(conn) -> dict:
         company = dedup.canonical_name(f.company_name or f.company) or "?"
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
         # what the source states in its own field stays apart from what is only read out of the text
-        text = choose_text(*texts[(s, e)])[0] if (s, e) in texts else ""
+        text = full.get((s, e), "")
         english_text = None if payload.get("english") else english_from_text(text)
         years_text = None if payload.get("experience") else experience_from_text(text)
         card_years = re.search(r"\d+(?:\.\d+)?", payload.get("experience") or "")
@@ -214,6 +237,7 @@ def load(conn) -> dict:
                 "english": payload.get("english"),
                 "english_text": english_text,
                 "experience_text": years_text,
+                "ai": ai_role.roles(f"{title or ''}. {text}"),
                 "level_by_experience": None if f.levels else stats.level_from_experience(years),
                 "views": views,
                 "applications": apps,
@@ -237,6 +261,7 @@ def load(conn) -> dict:
     ]
     return {
         "rows": rows,
+        "market": market_series(conn),
         "widened": widened,
         "coverage": coverage,
         "storage": storage.status(conn),

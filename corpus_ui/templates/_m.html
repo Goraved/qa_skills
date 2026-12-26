@@ -24,3 +24,14 @@
 {% macro empty_note(rows) %}{% if not rows %}<p class="empty">Немає даних за вибрані фільтри. Змініть період або вибірку.</p>{% endif %}{% endmacro %}
 {# "how to read" block: (term, explanation) pairs #}
 {% macro how(items) %}<details class="how"><summary>Як це читати</summary><dl>{% for t, d in items %}<dt>{{ t }}</dt><dd>{{ d }}</dd>{% endfor %}</dl></details>{% endmacro %}
+{# one finding of stats.insights(), stats.ai_findings() or trends.findings(); `here` = already on the page it leads to #}
+{% macro card(f, here=False) %}<li class="finding"><div class="v">{{ f.value|uk }}</div><h3>{{ f.label }}</h3>
+<p>{{ f.text|uk }}</p>
+   <p class="meta">{{ f.basis or (f.n ~ ' з ' ~ f.of) }}{% if f.caveat %} · {{ f.caveat }}{% endif %}{% if not here %} · <a href="{{ f.href|urlencode }}{{ qs() }}">Детальніше<span class="sr-only">: {{ f.label }}</span></a>{% endif %}</p></li>{% endmacro %}
+{# two shares per row on one scale: items are dicts with name, a, b in percent #}
+{% macro pairs(items, name_a, name_b) %}{%- set top = [items|map(attribute='a')|max, items|map(attribute='b')|max, 1]|max -%}
+<div class="legend"><span><i class="key" aria-hidden="true"></i>{{ name_a }}</span><span><i class="key b" aria-hidden="true"></i>{{ name_b }}</span></div>
+<ol class="pairs">{% for i in items %}<li data-tip="{{ i.name }}: {{ name_a }} {{ i.a|uk }}%, {{ name_b }} {{ i.b|uk }}%"><span class="lbl">{% if i.href %}<a href="{{ i.href }}">{{ i.name }}</a>{% else %}{{ i.name }}{% endif %}</span>
+<span class="two"><span class="sr-only">{{ name_a }}: </span><span class="trk"><i style="--w:{{ (100 * i.a / top)|round(1) }}"></i><b>{{ i.a|uk }}%</b></span><span class="sr-only">{{ name_b }}: </span><span class="trk b"><i style="--w:{{ (100 * i.b / top)|round(1) }}"></i><b>{{ i.b|uk }}%</b></span></span></li>{% endfor %}</ol>{% endmacro %}
+{# salary ranges on one dollar scale: rows of (name, [(who, low, high)]) #}
+{% macro ranges(rows, top) %}<ol class="pairs">{% for name, two in rows %}<li><span class="lbl">{{ name }}</span><span class="two">{% for who, low, high in two %}<span class="rng{{ ' b' if loop.index == 2 }}" data-tip="{{ name }}, {{ who }}: ${{ '%d'|format(low) }}–{{ '%d'|format(high) }}"><span class="sr-only">{{ who }}: </span><i style="--l:{{ (100 * low / top)|round(1) }};--w:{{ (100 * (high - low) / top)|round(1) }}"></i><b>${{ '%d'|format(low) }}–{{ '%d'|format(high) }}</b></span>{% endfor %}</span></li>{% endfor %}</ol>{% endmacro %}

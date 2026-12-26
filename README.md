@@ -7,7 +7,7 @@ and exports. Skills are found by a hand-maintained dictionary with a quoted piec
 
 | Path | What it is |
 |---|---|
-| `collector/` | Daily collection (DOU, Djinni, robota.ua, the open [ATS dataset](https://github.com/kalil0321/ats-scrapers)), skill extraction, deduplication, health check. |
+| `collector/` | Daily collection (DOU, Djinni, robota.ua, the open [ATS dataset](https://github.com/kalil0321/ats-scrapers)), skill extraction, deduplication, monthly market figures (`market.py`), health check. |
 | `migrations/` | Plain SQL migrations applied by the collector. |
 | `corpus_ui/` | Flask analytics UI: dashboard, analysis pages, CSV/ZIP export, PDF report. |
 | `public/` | Static files (CSS, JS, favicon); Vercel serves this folder from its CDN. |
@@ -26,6 +26,8 @@ read-only public site, and a failed cron is not retried (the Hobby plan also all
 uv sync && uv run pre-commit install   # .venv from uv.lock, then the git hooks
 export DATABASE_URL=...            # a Postgres URL; never commit it
 uv run python -m collector.run  # one collection pass
+uv run python -m collector.market          # monthly figures DOU and Djinni publish about the whole market; both pages show a rolling window
+uv run python -m corpus_ui.ai_role         # how well the AI rules agree with the labelled vacancies
 uv run python -m corpus_ui      # UI on http://127.0.0.1:5055
 uv run python .pre-commit-scripts/run_tests.py   # starts a throwaway Postgres itself (needs initdb on PATH) or uses TEST_DATABASE_URL
 ```

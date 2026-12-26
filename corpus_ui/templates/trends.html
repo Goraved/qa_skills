@@ -1,0 +1,61 @@
+{% extends "base.html" %}{% from "_m.html" import benchmarks_block, card, csv, pairs, ranges with context %}
+{% block title %}Динаміка ринку{% endblock title %}
+{% block head %}<h1>Динаміка ринку</h1>
+<p class="lede">Що змінилося за рік на всьому ринку, а не лише в нашій вибірці. Це місячна статистика самих DOU і Djinni; ми зберігаємо її щодня, бо сайти показують лише останні 36 і 12 місяців.</p>{% endblock head %}
+{% block actions %}{{ csv('market_year', 'Зміни в CSV') }}{{ csv('candidates', 'Кандидати в CSV') }}{{ csv('qa_fit', 'QA за досвідом у CSV') }}<a class="btn small" href="/export/market_series.csv" download>Усі місяці в CSV</a>{% endblock actions %}
+{% block filters %}{% endblock filters %}
+{% block body %}
+{% if not y and not balance %}<p class="empty">Статистику ринку ще не зібрано. Вона з'явиться після найближчого збору.</p>{% else %}
+{% if findings %}<h2>Головне</h2>
+<ul class="findings">{% for f in findings %}{{ card(f, True) }}{% endfor %}</ul>{% endif %}
+{% if y %}
+<section class="panel chart mt5" aria-labelledby="h-m"><h2 id="h-m">Карта ринку: де попит росте і де тісно</h2>
+<p class="cap">Кожна точка — категорія DOU, {{ y.now|span }} проти {{ y.before|span }}. Праворуч вакансій побільшало, вище — більше відгуків на одну. Пунктир — середнє по сайту. Оборонні компанії враховано. Підписано не всі: решта в підказках і в таблиці нижче.</p>
+<div data-map data-average="{{ y.applications or '' }}" data-label="Категорії DOU: зміна кількості вакансій за рік проти відгуків на вакансію"></div><script type="application/json">{{ chart|tojson }}</script></section>
+<div class="grid mt5">
+<section class="panel chart" aria-labelledby="h-v"><h2 id="h-v">Вакансії QA і всього DOU</h2>
+<p class="cap">Індекс: 100 — середнє за {{ y.before|span }}. Є сезонність, тому порівнюйте однакові місяці.</p>
+<figure class="m0" id="volume" data-series='[["qa","QA",false],["all","Увесь DOU",true]]' data-label="Вакансії QA і всього DOU за місяцями, індекс"></figure><script type="application/json">{{ volume|tojson }}</script></section>
+<section class="panel chart" aria-labelledby="h-a"><h2 id="h-a">Відгуків на вакансію, DOU</h2>
+<p class="cap">Середнє за місяць, лише вакансії з відгуком через сайт.</p>
+<figure class="m0" id="rates" data-series='[["qa","QA",false],["all","Увесь DOU",true]]' data-label="Відгуків на вакансію на DOU за місяцями"></figure><script type="application/json">{{ rates|tojson }}</script></section>
+{% if djinni.days %}<section class="panel chart" aria-labelledby="h-j"><h2 id="h-j">Відгуків на вакансію QA, Djinni</h2>
+<p class="cap">Середнє за місяць. У травні 2026 Djinni виділив QA Hardware в окрему категорію, тож ряди до й після трохи різні.</p>
+<figure class="m0" id="djinni" data-series='[["manual","QA Manual",false],["auto","QA Automation",true]]' data-label="Відгуків на вакансію QA на Djinni за місяцями"></figure><script type="application/json">{{ djinni|tojson }}</script></section>{% endif %}
+{% if defence.days %}<section class="panel chart" aria-labelledby="h-f"><h2 id="h-f">Частка оборонних компаній, DOU</h2>
+<p class="cap">Відсоток вакансій за місяць.</p>
+<figure class="m0" id="defence" data-series='[["qa","QA",false],["all","Увесь DOU",true]]' data-label="Частка вакансій оборонних компаній на DOU за місяцями, відсотки"></figure><script type="application/json">{{ defence|tojson }}</script></section>{% endif %}
+{% if remote.days %}<section class="panel chart" aria-labelledby="h-o"><h2 id="h-o">Частка вакансій, які можна виконувати віддалено, DOU</h2>
+<p class="cap">Відсоток вакансій за місяць.{% if y.remote.qa %} Без оборонних компаній серед QA {{ y.remote.qa.rest_share[1]|uk }}% → {{ y.remote.qa.rest_share[0]|uk }}% за рік.{% endif %}</p>
+<figure class="m0" id="remote" data-series='[["qa","QA",false],["all","Увесь DOU",true]]' data-label="Частка віддалених вакансій на DOU за місяцями, відсотки"></figure><script type="application/json">{{ remote|tojson }}</script></section>{% endif %}
+</div>
+{% if y.experience %}<h2 id="h-e">QA за потрібним досвідом</h2>
+<p class="small mut">DOU, {{ y.now|span }} проти {{ y.before|span }}. Частка від вакансій, де досвід указано; «Увесь DOU» — така сама частка на всьому сайті.</p>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="QA за досвідом"><table><thead><tr><th scope="col">Досвід</th><th scope="col" class="n">Рік тому</th><th scope="col" class="n">Тепер</th><th scope="col" class="n">Зміна</th><th scope="col" class="n">Частка</th><th scope="col" class="n">Увесь DOU</th></tr></thead>
+<tbody>{% for x in y.experience %}<tr><td>{{ x.name }}</td><td class="n">{{ x.before }}</td><td class="n">{{ x.now }}</td><td class="n">{{ x.pct|signed }}</td><td class="n">{{ x.share_before|uk }}% → {{ x.share|uk }}%</td><td class="n">{% if x.market %}{{ x.market[1]|uk }}% → {{ x.market[0]|uk }}%{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h2>Ринок з оборонними компаніями й без</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Оборонні компанії й решта"><table><caption>DOU, вакансій за три місяці: {{ y.before|span }} і {{ y.now|span }}. Оборонні — компанії з позначкою DefTech на DOU.</caption><thead><tr><th scope="col">Вибірка</th><th scope="col" class="n">Рік тому</th><th scope="col" class="n">Тепер</th><th scope="col" class="n">Зміна</th></tr></thead>
+<tbody>{% for who, s in [('Увесь DOU', y.market), ('QA', y.qa)] %}{% for part, x in [('усі', s.all), ('оборонні', s.defence), ('решта', s.rest)] %}<tr><td>{{ who }}: {{ part }}</td><td class="n">{{ x.before|thousands }}</td><td class="n">{{ x.now|thousands }}</td><td class="n">{{ x.pct|signed }}</td></tr>{% endfor %}{% endfor %}</tbody></table></div>
+<h2>Усі категорії DOU за рік</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Категорії DOU за рік"><table class="sortable"><caption>Лише категорії, де рік тому було щонайменше 60 вакансій за три місяці. Відгуки — середнє за ці місяці.</caption><thead><tr><th scope="col">Категорія</th><th scope="col" class="n">Рік тому</th><th scope="col" class="n">Тепер</th><th scope="col" class="n">Зміна</th><th scope="col" class="n">Відгуків рік тому</th><th scope="col" class="n">Відгуків тепер</th></tr></thead>
+<tbody>{% for x in y.categories %}<tr><td>{{ x.category }}</td><td class="n">{{ x.before }}</td><td class="n">{{ x.now }}</td><td class="n" data-v="{{ x.pct }}">{{ x.pct|signed }}</td><td class="n" data-v="{{ x.applications_before or 0 }}">{{ x.applications_before|uk if x.applications_before is not none else '—' }}</td><td class="n" data-v="{{ x.applications or 0 }}">{{ x.applications|uk if x.applications is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if fits %}<h2>Хто шукає роботу і кого шукають, Djinni</h2>
+<p class="small mut">Кандидати — активні на день збору, вакансії — ті, що мали відгуки, середнє за три останні повні місяці. Досвідчений кандидат може подаватися й туди, де просять менше, тож це не відгуки на місце.</p>
+<div class="grid">{% for f in fits %}<section class="panel" aria-labelledby="h-{{ f.key }}"><h3 id="h-{{ f.key }}">{{ f.name }}: роки досвіду</h3>
+<p class="cap">{{ f.people|thousands }} кандидатів на {{ f.day }}, {{ f.jobs|thousands }} вакансій із відгуками на місяць.</p>{{ pairs(f.years, 'кандидати', 'вакансії') }}</section>{% endfor %}
+{% if pay %}<section class="panel" aria-labelledby="h-p"><h3 id="h-p">Скільки хочуть і скільки пропонують</h3>
+<p class="cap">Типовий діапазон за даними Djinni, доларів на місяць. Кандидати — на день збору, вакансії — середнє за три повні місяці.</p>
+<div class="legend"><span><i class="key" aria-hidden="true"></i>хочуть кандидати</span><span><i class="key b" aria-hidden="true"></i>пропонують вакансії</span></div>
+{% set rows = [] %}{% for b in pay %}{% set _ = rows.append((b.name, [('хочуть', b.want_low, b.want_high), ('пропонують', b.low, b.high)])) %}{% endfor %}
+{{ ranges(rows, [pay|map(attribute='want_high')|max, pay|map(attribute='high')|max]|max) }}</section>{% endif %}
+{% if bands %}<section class="panel" aria-labelledby="h-b"><h3 id="h-b">На яку зарплату чекають кандидати</h3>
+<p class="cap">Доларів на місяць. Частка кандидатів онлайн: {% for f in fits %}{{ f.name }} {{ f.online|thousands }}{{ ', ' if not loop.last }}{% endfor %}. Онлайн на Djinni більше людей, ніж активних, яких показано вище.</p>{{ pairs(bands, 'QA Manual', 'QA Automation') }}</section>{% endif %}</div>
+<h3 class="mt4">Формат роботи й відгуки</h3>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Відгуки за форматом роботи"><table><caption>Djinni, середнє за три останні повні місяці.</caption><thead><tr><th scope="col">Категорія</th><th scope="col">Формат</th><th scope="col" class="n">Вакансій із відгуками на місяць</th><th scope="col" class="n">Відгуків на вакансію</th></tr></thead>
+<tbody>{% for f in fits %}{% for x in f.formats %}<tr><td>{{ f.name }}</td><td>{{ x.name }}</td><td class="n">{{ x.vacancies }}</td><td class="n">{{ x.applications|uk }}</td></tr>{% endfor %}{% endfor %}</tbody></table></div>{% endif %}
+{% if balance %}<h2>Активних кандидатів на вакансію, Djinni</h2>
+<p class="small mut">Знімок за {{ balance[0].day }}. Відгуки й зарплати — середнє за останні три повні місяці, у доларах. Активні — ті, хто за місяць відгукнувся або відповів рекрутеру. «Зарплата найнятих» — медіана; у малих категоріях це кілька людей, тож число стрибає.</p>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Кандидатів на вакансію"><table class="sortable"><thead><tr><th scope="col">Категорія</th><th scope="col" class="n">Кандидатів</th><th scope="col" class="n">Вакансій</th><th scope="col" class="n">На вакансію</th><th scope="col" class="n">Відгуків на вакансію</th><th scope="col" class="n">Кандидати хочуть</th><th scope="col" class="n">Зарплата у вакансіях</th><th scope="col" class="n">Зарплата найнятих</th></tr></thead>
+<tbody>{% for b in balance %}<tr><td>{{ b.name }}</td><td class="n" data-v="{{ b.candidates }}">{{ b.candidates|thousands }}</td><td class="n" data-v="{{ b.vacancies }}">{{ b.vacancies|thousands }}</td><td class="n" data-v="{{ b.per_vacancy }}">{{ b.per_vacancy|uk }}</td><td class="n" data-v="{{ b.applications or 0 }}">{{ b.applications|uk if b.applications is not none else '—' }}</td><td class="n" data-v="{{ b.want_low or 0 }}">{{ '%d–%d'|format(b.want_low, b.want_high) if b.want_low and b.want_high else '—' }}</td><td class="n" data-v="{{ b.low or 0 }}">{{ '%d–%d'|format(b.low, b.high) if b.low and b.high else '—' }}</td><td class="n" data-v="{{ b.hired or 0 }}">{{ '%d'|format(b.hired) if b.hired else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endif %}
+{{ benchmarks_block('market') }}{% endblock body %}

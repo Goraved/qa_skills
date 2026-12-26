@@ -69,10 +69,25 @@
   d.addEventListener("focusout", hideTip);
   d.addEventListener("keydown", (e) => { if (e.key === "Escape") { hideTip(); $$("details.period[open]").forEach((x) => (x.open = false)); } });
 
-  /* ---------- page fragments ---------- */
+  /* ---------- page fragments: a page seen or pointed at in the last minute opens at once ---------- */
+  const pages = new Map();
+  const load = (url) => {
+    const kept = pages.get(url);
+    if (kept && Date.now() - kept.at < 60000) return kept.page;
+    const page = fetch(url, { headers: { Accept: "text/html" } }).then(async (res) => {
+      if (!res.ok) pages.delete(url); /* an error is shown, not remembered */
+      return { url: res.url, text: await res.text() };
+    });
+    page.catch(() => pages.delete(url));
+    pages.delete(url);
+    pages.set(url, { at: Date.now(), page });
+    if (pages.size > 20) pages.delete(pages.keys().next().value);
+    return page;
+  };
   const fetchPage = async (url, signal) => {
-    const res = await fetch(url, { signal, headers: { Accept: "text/html" } });
-    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+    const res = await load(url);
+    signal?.throwIfAborted();
+    const doc = new DOMParser().parseFromString(res.text, "text/html");
     const main = doc.getElementById("main");
     if (!main) throw new TypeError("not a page of this site");
     return { doc, main, url: res.url };
@@ -88,6 +103,7 @@
     d.body.dataset.loading = "";
     main.setAttribute("aria-busy", "true");
     const skeleton = stay ? 0 : setTimeout(() => {
+      if (mine.signal.aborted) return; /* the reader has gone to another page already */
       main.replaceChildren(html("div", { className: "skeleton" }, html("i"), html("i"), html("i"), html("i"),
         html("span", { className: "sr-only", textContent: "Завантаження…" })));
     }, 350);
@@ -114,7 +130,7 @@
       }
     } catch (e) {
       clearTimeout(skeleton);
-      if (e.name === "AbortError") return;
+      if (mine.signal.aborted || e.name === "AbortError") return;
       if (e instanceof TypeError && navigator.onLine) { location.assign(href); return; }
       toast("Не вдалося завантажити сторінку.", { label: "Повторити", action: () => go(href, { push, stay }), ttl: 0 });
       if ($(".skeleton", main)) location.assign(href);
@@ -125,6 +141,19 @@
       }
     }
   };
+
+  /* a link the mouse rests on is fetched before the click; not on touch, where every scroll starts on some link */
+  let resting;
+  const ahead = (e) => {
+    clearTimeout(resting);
+    if (e.pointerType !== "mouse") return;
+    const a = e.target.closest?.("a[href]");
+    if (!a || a.target || a.hasAttribute("download") || navigator.connection?.saveData) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || FILE.test(url.pathname) || url.href.split("#")[0] === location.href.split("#")[0]) return;
+    resting = setTimeout(() => load(url.href).catch(() => {}), 80);
+  };
+  d.addEventListener("pointerover", ahead);
 
   /* ---------- side panel with a vacancy, skill or company ---------- */
   const drawer = $("#drawer"), drawerBody = $("#drawer-body"), drawerOpen = $("#drawer-open");
@@ -207,7 +236,7 @@
     e.preventDefault();
     const url = new URL(form.getAttribute("action") || location.pathname, location.href);
     const params = new URLSearchParams();
-    for (const [k, v] of new FormData(form)) if (v !== "") params.append(k, v);
+    for (const [k, v] of new FormData(form)) if (v !== "" && !(k === "scope" && v === "qa")) params.append(k, v);
     url.search = params.toString();
     go(url.href, { stay: true });
   });
@@ -399,23 +428,70 @@
       const W = Math.round(width), H = 240, m = { l: 40, r: 10, t: 10, b: 30 };
       const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tl.dataset.label });
       box.replaceChildren(svg);
-      const top = Math.max(...series.flatMap(([key]) => data[key].filter((v) => v !== null)), 1);
+      const peak = Math.max(...series.flatMap(([key]) => data[key].filter((v) => v !== null)), 1);
+      const ten = 10 ** Math.floor(Math.log10(peak / 4));  // round ticks: 1, 2, 2.5 or 5 times a power of ten
+      const step = [1, 2, 2.5, 5, 10].map((n) => n * ten).find((n) => (n * 4 >= peak) && (n >= 1 && Number.isInteger(n))) || Math.ceil(peak / 4);
+      const ticks = Math.ceil(peak / step), top = step * ticks;
       const X = (i) => m.l + (i / (data.days.length - 1)) * (W - m.l - m.r), Y = (v) => H - m.b - (v / top) * (H - m.t - m.b);
-      for (let k = 0; k <= 4; k++) {
-        const v = Math.round((top * k) / 4);
+      for (let k = 0; k <= ticks; k++) {
+        const v = step * k;
         el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "grid-l" }, svg);
         el("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt.format(v);
       }
       const every = Math.ceil(data.days.length / Math.max(2, Math.floor(W / 70)));
-      data.days.forEach((day, i) => { if (i % every === 0) el("text", { x: X(i), y: H - 8, "text-anchor": "middle" }, svg).textContent = day.slice(5); });
+      data.days.forEach((day, i) => { if (i % every === 0) el("text", { x: X(i), y: H - 8, "text-anchor": "middle" }, svg).textContent = day.length === 7 ? `${day.slice(5)}.${day.slice(2, 4)}` : day.slice(5); });
       series.forEach(([key, name, dashed], k) => {
         const points = data[key].map((v, i) => (v === null ? null : `${X(i)},${Y(v)}`)).filter(Boolean);
         el("polyline", { points: points.join(" "), fill: "none", stroke: colors[k], "stroke-width": 2.5, "stroke-dasharray": dashed ? "5 4" : "" }, svg);
         data[key].forEach((v, i) => {
           if (v === null) return;
-          el("circle", { cx: X(i), cy: Y(v), r: 4.5, fill: colors[k], class: "pt", tabindex: data.days.length > 20 ? -1 : 0, role: "img",
+          el("circle", { cx: X(i), cy: Y(v), r: data.days.length > 20 ? 2.5 : 4.5, fill: colors[k], class: "pt", tabindex: data.days.length > 20 ? -1 : 0, role: "img",
             "aria-label": `${name}, ${data.days[i]}: ${v}`, "data-tip": `${name}, ${data.days[i]}: ${v}` }, svg);
         });
+      });
+    });
+  };
+
+  /* map of the market: change of demand (x, percent) against applications per vacancy (y, log). Names are placed
+     greedily, the most unusual first, and one that would overlap is left to the tooltip and the table */
+  const market = (box) => {
+    const pts = JSON.parse(box.nextElementSibling.textContent), average = Number(box.dataset.average);
+    responsive(box, (width) => {
+      const W = Math.round(width), H = Math.round(Math.min(520, Math.max(380, W * 0.55))), m = { l: 44, r: 12, t: 24, b: 44 };
+      const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": box.dataset.label });
+      box.replaceChildren(svg);
+      const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), lg = Math.log10;
+      const x0 = Math.floor(Math.min(...xs, 0) / 50) * 50, x1 = Math.ceil(Math.max(...xs, 0) / 50) * 50;
+      const y0 = lg(Math.min(...ys) * 0.8), y1 = lg(Math.max(...ys) * 1.25);
+      const X = (v) => m.l + ((v - x0) / (x1 - x0)) * (W - m.l - m.r), Y = (v) => H - m.b - ((lg(v) - y0) / (y1 - y0)) * (H - m.t - m.b);
+      const text = (a, s) => { const n = el("text", a, svg); n.textContent = s; return n; };
+      const step = (x1 - x0) / 50 > W / 60 ? 100 : 50;
+      for (let v = x0; v <= x1; v += step) {
+        el("line", { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, class: v === 0 ? "axis" : "grid-l" }, svg);
+        text({ x: X(v), y: H - m.b + 17, "text-anchor": "middle" }, v > 0 ? `+${v}%` : `${v}%`.replace("-", "\u2212"));
+      }
+      for (const v of [1, 3, 10, 30, 100, 300]) {
+        if (lg(v) < y0 || lg(v) > y1) continue;
+        el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "grid-l" }, svg);
+        text({ x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, String(v));
+      }
+      text({ x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }, "Зміна кількості вакансій за рік");
+      text({ x: 4, y: 12 }, "Відгуків на вакансію (логарифмічна шкала)");
+      const taken = pts.map((p) => ({ x: X(p.x) - 6, y: Y(p.y) - 6, width: 12, height: 12 }));
+      if (average) {
+        el("line", { x1: m.l, x2: W - m.r, y1: Y(average), y2: Y(average), class: "ref" }, svg);
+        taken.push(text({ x: W - m.r, y: Y(average) - 5, "text-anchor": "end" }, `увесь DOU: ${fmt.format(average)}`).getBBox());
+      }
+      const far = (p) => Math.abs(p.x) / 100 + Math.abs(lg(p.y / (average || 10)));
+      [...pts].sort((a, b) => (b.main || 0) - (a.main || 0) || far(b) - far(a)).forEach((p) => {
+        const tip = `${p.name}: вакансій ${p.x > 0 ? "+" : p.x < 0 ? "\u2212" : ""}${Math.abs(p.x)}%, відгуків на вакансію ${fmt.format(p.y)}, вакансій тепер ${p.n}`;
+        el("circle", { cx: X(p.x), cy: Y(p.y), r: p.main ? 7 : 5, class: "pt", fill: p.main ? "var(--hot)" : "var(--acc)", tabindex: 0, role: "img", "aria-label": tip, "data-tip": tip }, svg);
+        for (const [dx, dy, anchor] of [[9, 4, "start"], [-9, 4, "end"], [0, -10, "middle"], [0, 18, "middle"]]) {
+          const n = text({ x: X(p.x) + dx, y: Y(p.y) + dy, "text-anchor": anchor, class: p.main ? "main" : "" }, p.name), b = n.getBBox();
+          const free = b.x > m.l && b.x + b.width < W && !taken.some((t) => b.x < t.x + t.width && t.x < b.x + b.width && b.y < t.y + t.height && t.y < b.y + b.height);
+          if (free) { taken.push(b); break; }
+          n.remove();
+        }
       });
     });
   };
@@ -432,13 +508,21 @@
       : Math.abs(min) < 2880 ? relative.format(Math.round(min / 60), "hour") : relative.format(Math.round(min / 1440), "day"));
   };
 
+  /* a chart is drawn when it comes near the screen; before printing, all that are left */
+  const waiting = new WeakMap();
+  const drawNow = (node) => { const draw = waiting.get(node); waiting.delete(node); near.unobserve(node); draw?.(); };
+  const near = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) drawNow(e.target); }), { rootMargin: "400px" });
+  const whenNear = (node, draw) => { waiting.set(node, draw); near.observe(node); };
+  addEventListener("beforeprint", () => $$("[data-series],[data-map],#scatter").forEach(drawNow));
+
   function init(scope) {
     $$("[data-barbox]", scope).forEach(barbox);
     $$("table.sortable", scope).forEach(sortable);
     $$("input[data-filter]", scope).forEach((i) => tableFilter(i, scope));
     $$("#cmp", scope).forEach(compare);
-    $$("#scatter", scope).forEach((s) => scatter(s, scope));
-    $$("[data-series]", scope).forEach(lines);
+    $$("#scatter", scope).forEach((s) => whenNear(s, () => scatter(s, scope)));
+    $$("[data-series]", scope).forEach((n) => whenNear(n, () => lines(n)));
+    $$("[data-map]", scope).forEach((b) => whenNear(b, () => market(b)));
     $$("time[data-rel]", scope).forEach(ago);
     $$("[data-toast]", scope).forEach((n) => toast(n.dataset.toast, { ttl: 8000 }));
   }
