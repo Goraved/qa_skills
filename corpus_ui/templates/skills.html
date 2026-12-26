@@ -6,7 +6,7 @@
  <label class="field" for="q">Знайти <input id="q" type="search" data-filter="skills-t" placeholder="навичка, напр. Playwright"></label>
  <p class="count" id="skills-t-count" aria-live="polite"></p>{% endblock pagefilters %}
 {% block head %}<h1>Навички</h1>
-<p class="lede">Частка вакансій (груп), де навичку знайдено в тексті. Вакансій у вибірці: {{ t.total }}.</p>{% endblock head %}
+<p class="lede">Частка від усіх вакансій вибірки, де навичку знайдено в тексті. Вакансій у вибірці: {{ t.total }}. «AI tools» і «AI mention» — це окремі слова в тексті, а не частка вакансій, що просять AI: її рахує <a href="/ai{{ qs() }}">«Вплив AI»</a>.</p>{% endblock head %}
 {% block actions %}{{ csv('skills') }}{% endblock actions %}
 {% block body %}
 {{ empty_note(t.rows) }}

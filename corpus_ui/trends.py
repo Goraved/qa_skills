@@ -142,9 +142,11 @@ def year(series) -> dict | None:
         found = [(name, both(category, slice_)) for slice_, name in EXPERIENCE]
         return [] if any(None in v for _n, v in found) else found
 
-    levels, whole = by_experience(QA), dict(by_experience(""))
-    stated_whole = [sum(v[i] for v in whole.values()) for i in (0, 1)]
-    stated = [round(sum(v[i] for _n, v in levels)) for i in (0, 1)]
+    levels, whole = by_experience(QA), {} if None in both("") else dict(by_experience(""))
+    # shares are of all vacancies, those without a stated experience too: one base on every page
+    qa_all, all_all = both(QA), both("")
+    levels = levels if None not in qa_all else []
+    silent = [qa_all[i] - sum(v[i] for _n, v in levels) for i in (0, 1)] if levels else None
     return {
         "now": now,
         "before": before,
@@ -158,13 +160,13 @@ def year(series) -> dict | None:
             {
                 "name": name,
                 **_change(*v),
-                "share": pct(v[0], stated[0]),
-                "share_before": pct(v[1], stated[1]),
-                "market": [pct(whole[name][i], stated_whole[i]) for i in (0, 1)] if whole else None,
+                "share": pct(v[0], qa_all[0]),
+                "share_before": pct(v[1], qa_all[1]),
+                "market": [pct(whole[name][i], all_all[i]) for i in (0, 1)] if whole else None,
             }
             for name, v in levels
         ],
-        "stated": stated,
+        "no_experience": {**_change(*silent), "share": [pct(silent[i], qa_all[i]) for i in (0, 1)]} if silent else None,
         "remote": {"market": remote(""), "qa": remote(QA)},
         "junior": {**_change(*both("", JUNIOR)), "share": beginners(), "qa_share": beginners(QA)},
     }
@@ -321,16 +323,19 @@ def span(months) -> str:
     return f"{head}–{_MONTHS[int(last[5:7]) - 1]} {last[:4]}"
 
 
+DJINNI = "статистика Djinni"
+
+
 def findings(series) -> list[dict]:
     """The same shape as stats.insights(); n and of are the two sums a change is made of,
     or the two parts of a share when the value is one."""
     y, out = year(series), []
 
-    def add(key, value, label, text, change, caveat="", of=None):
+    def add(key, value, label, text, change, caveat="", of=None, basis=None):
         out.append(
             {
                 "key": key, "value": value, "label": label, "text": text, "n": change["now"], "of": of or change["before"],
-                "href": "/trends", "caveat": caveat, "basis": f"{change['now']} проти {change['before']}",
+                "href": "/trends", "caveat": caveat, "basis": basis or f"{change['now']} вакансій проти {change['before']} рік тому", "source": "статистика DOU",
             }
         )  # fmt: skip
 
@@ -369,12 +374,13 @@ def findings(series) -> list[dict]:
             add(
                 "experience_year",
                 f"{old['share']}%",
-                "вакансій QA з указаним досвідом просять 5+ років",
-                f"Рік тому було {old['share_before']}%. Таких вакансій {signed(old['pct'])}, для досвіду до року "
-                f"{signed(young['pct'])}; частка останніх {young['share']}% проти {young['share_before']}%.",
+                "вакансій QA на DOU просять 5+ років досвіду",
+                f"Рік тому було {old['share_before']}%. Самих таких вакансій {signed(old['pct'])}. Для досвіду до року: "
+                f"{young['share']}% проти {young['share_before']}%, кількість {signed(young['pct'])}.",
                 old,
                 periods + ".",
-                of=y["stated"][0],
+                of=y["qa"]["all"]["now"],
+                basis=f"{old['now']} із {y['qa']['all']['now']} вакансій; рік тому {old['before']} із {y['qa']['all']['before']}",
             )
         away = y["remote"]["qa"]
         if away and away["all"]["pct"] is not None:
@@ -389,6 +395,7 @@ def findings(series) -> list[dict]:
                 away["all"],
                 periods + ".",
                 of=away["total"],
+                basis=f"{away['all']['now']} із {away['total']} вакансій QA; рік тому {away['all']['before']} із {y['qa']['all']['before']}",
             )
     for fit in qa_fit(series)[:1]:
         old, worst = fit["years"][-1], {x["name"]: x for x in fit["formats"]}
@@ -397,12 +404,14 @@ def findings(series) -> list[dict]:
                 "key": "experience_gap",
                 "value": f"{old['a']}%",
                 "label": f"активних кандидатів {fit['name']} на Djinni мають 5+ років досвіду",
-                "text": f"Стільки ж досвіду просять {old['b']}% вакансій. Кандидатів до року {fit['years'][0]['a']}%, "
+                "text": f"Стільки ж досвіду просять {old['b']}% вакансій {fit['name']} на Djinni. Кандидатів до року {fit['years'][0]['a']}%, "
                 f"таких вакансій {fit['years'][0]['b']}%.",
                 "n": old["candidates"],
                 "of": fit["people"],
                 "href": "/trends",
                 "caveat": "Вакансії — середнє за три повні місяці. Досвідчені можуть подаватися й туди, де просять менше.",
+                "basis": f"{old['candidates']} із {fit['people']} активних кандидатів {fit['name']}",
+                "source": DJINNI,
             }
         )
         if len(worst) == len(FORMATS):
@@ -412,11 +421,13 @@ def findings(series) -> list[dict]:
                     "key": "format_applications",
                     "value": f"{far['applications']}",
                     "label": f"відгуків на віддалену вакансію {fit['name']} на Djinni",
-                    "text": f"На офісну {office['applications']}, на гібридну {worst['гібрид']['applications']}.",
+                    "text": f"На офісну {office['applications']}, на гібридну {worst['гібрид']['applications']}. Це середнє по всій "
+                    "категорії; у наших вакансіях рахуємо медіану, тож там числа інші.",
                     "n": None,  # a mean, not a share: `basis` says over how many vacancies
                     "of": None,
                     "href": "/trends",
                     "caveat": "Середнє за три останні повні місяці.",
+                    "source": DJINNI,
                     "basis": f"у середньому {far['vacancies']} віддалених і {office['vacancies']} офісних вакансій на місяць",
                 }
             )
@@ -434,7 +445,8 @@ def findings(series) -> list[dict]:
                 "of": manual["vacancies"],
                 "href": "/trends",
                 "caveat": f"Знімок за {manual['day']}. Активні — ті, хто за місяць відгукнувся або відповів рекрутеру.",
-                "basis": f"{manual['candidates']} кандидатів, {manual['vacancies']} вакансій",
+                "basis": f"{manual['candidates']} кандидатів на {manual['vacancies']} відкритих вакансій",
+                "source": DJINNI,
             }
         )
     return out

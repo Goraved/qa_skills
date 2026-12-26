@@ -1238,3 +1238,28 @@ def test_a_bar_without_a_link_keeps_its_name_apart_from_the_count():
     bars = ui.app.jinja_env.get_template("_m.html").module.bars
     text = re.sub(r"<[^>]+>", "", str(bars("a", [{"name": "Senior", "n": 36, "of": 52, "pct": 69.2}])))
     assert "Senior36" not in text and "36 з 52" in text
+
+
+def test_the_ai_share_is_one_number_everywhere_and_its_parts_add_up(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    from corpus_ui import app as ui
+
+    soft = [row("dou", f"s{i}", f"s{i}", levels=[0, 1], ai={"uses": "AI"} if i < 24 else {}) for i in range(40)]
+    defence = [row("dou", f"d{i}", f"d{i}", deftech=True, ai={"uses": "AI"} if i < 1 else {}) for i in range(35)]
+    rows = soft + defence
+    a = stats.ai(rows)
+    assert (a["uses"], a["total"]) == (a["software"]["n"] + a["other"]["n"], a["software"]["of"] + a["other"]["of"])
+    assert (a["uses_pct"], a["software"]["pct"], a["other"]["pct"]) == (33.3, 60.0, 2.9)
+    ui._cache["value"]["rows"] = rows
+    ui._cache.pop("pages", None)
+    for url in ("/?scope=all", "/ai?scope=all"):  # both pages say all three shares, the whole one first
+        page = client.get(url).get_data(as_text=True)
+        page = page[page.index("<main") :]
+        assert page.index("33,3%") < page.index("60,0%"), url
+        assert "25 із 75" in page and "24 із 40" in page or "24 + 1 = 25" in page, url
+    csv = client.get("/table/ai.csv?scope=all").get_data(as_text=True)
+    assert "at_work,all,25,75,33.3" in csv
+    found = {f["key"]: f for f in stats.insights(rows, a=a)}
+    assert (found["ai"]["value"], found["ai"]["basis"]) == ("33.3%", "25 із 75 вакансій вибірки")
+    assert (found["entry"]["n"], found["entry"]["of"]) == (40, 40)  # two levels in one title are one vacancy
+    assert all(f["basis"] and f["source"] for f in found.values())

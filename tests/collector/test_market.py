@@ -134,6 +134,7 @@ SERIES = [
     *months("QA", "exp=3-5", 10, 15),
     *months("QA", "exp=5plus", 30, 30),
     *months("", "exp=0-1", 20, 30),
+    *[p for s in ("1-3", "3-5", "5plus") for p in months("", f"exp={s}", 20, 30)],
     *months("Ruby", "", 30, 5),
     ("djinni", "qa_manual", "", "candidates_now", "2026-12-26", 300.0),
     ("djinni", "qa_manual", "", "vacancies_now", "2026-12-26", 10.0),
@@ -231,11 +232,26 @@ def test_the_site_loads_a_week_of_daily_snapshots_and_every_month(conn):
     }
 
 
+def test_shares_by_experience_are_of_all_vacancies_and_a_lost_total_is_not_a_zero():
+    y = trends.year(SERIES)
+    assert [x["share"] for x in y["experience"]] == [16.7, 16.7, 16.7, 50.0] and y["experience"][0]["market"] == [
+        10.0,
+        15.0,
+    ]
+    lost = trends.year([p for p in SERIES if p[1:4] != ("", "", "vacancies")])
+    assert not lost or all(x["market"] is None for x in lost["experience"])
+
+
 def test_findings_name_both_sums():
     found = {f["key"]: f for f in trends.findings(SERIES)}
     assert (found["qa_year"]["value"], found["qa_year"]["n"], found["qa_year"]["of"]) == ("−40%", 180, 300)
     old = found["experience_year"]
-    assert (old["value"], old["n"], old["of"], old["basis"]) == ("50.0%", 90, 180, "90 проти 90")  # a share: n of of
+    assert (old["value"], old["n"], old["of"], old["basis"]) == (
+        "50.0%",
+        90,
+        180,
+        "90 із 180 вакансій; рік тому 90 із 300",
+    )
     assert found["candidates"]["value"] == "30.0"
     mean = found["format_applications"]
     assert (mean["value"], mean["n"], mean["of"]) == ("9.0", None, None) and "30 віддалених" in mean["basis"]

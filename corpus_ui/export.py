@@ -433,6 +433,7 @@ def _ai_table(rows):
     """Every share of the AI page in one long table."""
     a = stats.ai(rows)
     out = [("role", r["key"], r["n"], a["total"], r["pct"]) for r in a["roles"]]
+    out.append(("at_work", "all", a["uses"], a["total"], a["uses_pct"]))
     out += [("at_work", x["name"], x["n"], x["of"], x["pct"]) for x in (a["software"], a["other"])]
     for dim in ("levels", "by_type", "by_source", "by_domain"):
         out += [(dim.removeprefix("by_"), x["name"], x["n"], x["of"], x["pct"]) for x in a[dim]]
@@ -593,8 +594,11 @@ def _quality_table(rows):
 
 def _insights_table(rows, series=()):
     return (
-        ["key", "value", "label", "text", "numerator", "denominator", "caveat"],
-        [(i["key"], i["value"], i["label"], i["text"], i["n"], i["of"], i["caveat"]) for i in insights(rows, series)],
+        ["key", "value", "label", "text", "numerator", "denominator", "caveat", "basis", "source_of_data"],
+        [
+            (i["key"], i["value"], i["label"], i["text"], i["n"], i["of"], i["caveat"], i["basis"], i["source"])
+            for i in insights(rows, series)
+        ],
     )
 
 
@@ -678,7 +682,7 @@ TABLE_ABOUT = {
     "stack_matrix": "Фреймворк × мова серед вакансій з автоматизацією.",
     "stack_languages": "Фреймворк: лише JS/TS, лише Python, обидві, інша мова, жодної. Без перетинів.",
     "skill_pairs": "Найчастіші пари навичок.",
-    "ai": "Що означає AI у вакансіях (робота з ним, тестування, перевірка) і частки за рівнем, типом компанії, сайтом.",
+    "ai": "Що означає AI у вакансіях (робота з ним, тестування, перевірка) і частки за типом компанії, галуззю, сайтом. Рівні (levels) — лише тестування софту; at_work: all = software + other.",
     "ai_levels": "Частка вакансій з AI за рівнями, лише тестування софту.",
     "ai_profile": "Навички, які з AI просять частіше чи рідше, ніж у вакансіях без AI з таким самим обсягом вимог.",
     "market_year": "DOU: категорії за рік, QA за досвідом, віддалена робота, ринок з оборонними компаніями й без. Період сторінки не впливає.",

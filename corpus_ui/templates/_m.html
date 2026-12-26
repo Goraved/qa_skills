@@ -1,5 +1,5 @@
 {# bars: items are dicts with name, n, pct and optionally href; `total` is the denominator shown in the tooltip #}
-{% macro bars(id, items, total=None, unit='груп') %}
+{% macro bars(id, items, total=None, unit='вакансій') %}
 {%- set mx_n = (items|map(attribute='n')|max) or 1 -%}{%- set mx_p = (items|map(attribute='pct')|max) or 1 -%}
 {% if not items %}<p class="empty">Немає даних за вибрані фільтри.</p>{% else %}
 <div data-barbox>
@@ -25,9 +25,9 @@
 {# "how to read" block: (term, explanation) pairs #}
 {% macro how(items) %}<details class="how"><summary>Як це читати</summary><dl>{% for t, d in items %}<dt>{{ t }}</dt><dd>{{ d }}</dd>{% endfor %}</dl></details>{% endmacro %}
 {# one finding of stats.insights(), stats.ai_findings() or trends.findings(); `here` = already on the page it leads to #}
-{% macro card(f, here=False) %}<li class="finding"><div class="v">{{ f.value|uk }}</div><h3>{{ f.label }}</h3>
+{% macro card(f, here=False) %}<li class="finding"><p class="from">{{ f.source }}</p><div class="v">{{ f.value|uk }}</div><h3>{{ f.label }}</h3>
 <p>{{ f.text|uk }}</p>
-   <p class="meta">{{ f.basis or (f.n ~ ' з ' ~ f.of) }}{% if f.caveat %} · {{ f.caveat }}{% endif %}{% if not here %} · <a href="{{ f.href|urlencode }}{{ qs() }}">Детальніше<span class="sr-only">: {{ f.label }}</span></a>{% endif %}</p></li>{% endmacro %}
+   <p class="meta"><b>{{ f.basis }}</b>{% if f.caveat %} · {{ f.caveat }}{% endif %}{% if not here %} · <a href="{{ f.href|urlencode }}{{ qs() }}">Детальніше<span class="sr-only">: {{ f.label }}</span></a>{% endif %}</p></li>{% endmacro %}
 {# two shares per row on one scale: items are dicts with name, a, b in percent #}
 {% macro pairs(items, name_a, name_b) %}{%- set top = [items|map(attribute='a')|max, items|map(attribute='b')|max, 1]|max -%}
 <div class="legend"><span><i class="key" aria-hidden="true"></i>{{ name_a }}</span><span><i class="key b" aria-hidden="true"></i>{{ name_b }}</span></div>

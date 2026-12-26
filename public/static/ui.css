@@ -121,6 +121,7 @@ input[type=search]{min-width:16rem}
 .lead-grid h2{margin-top:0}
 .findings{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:var(--s3)}
 .finding{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:var(--s4);display:flex;flex-direction:column;gap:var(--s1)}
+.finding .from{margin:0;font-size:.8125rem;color:var(--mut)}
 .finding .v{font:700 2.25rem/1.1 var(--sans);color:var(--acc)}
 .finding h3{font:600 1rem/1.35 var(--sans);margin:0}
 .finding p{margin:0;font-size:.9375rem}
