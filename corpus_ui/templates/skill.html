@@ -1,13 +1,19 @@
-{% extends "base.html" %}{% block title %}{{ name }}{% endblock title %}
+{% extends "base.html" %}{% from "_m.html" import empty_note, history_chart with context %}{% block title %}{{ name }}{% endblock title %}
 {% block head %}<p class="small" data-page-only><a href="/skills{{ qs() }}">← Усі навички</a></p><h1>{{ name }}</h1>
 <p class="lede">{{ groups }} вакансій у {{ rows|length }} оголошеннях. Контекст — уривок тексту, де навичку знайдено; розділ визначено евристикою за заголовками.</p>{% endblock head %}
 {% block body %}
+{{ empty_note(rows) }}
+{% if asked %}<section class="panel mt4" aria-labelledby="h-d"><h2 id="h-d">Вимога чи плюс</h2>
+<p>Із {{ groups }} вакансій, що згадують «{{ name }}», вимагають її <b>{{ asked.required }}</b> ({{ asked.required_pct|uk }}%), називають лише плюсом <b>{{ asked.nice }}</b> ({{ asked.nice_pct|uk }}%), не вдалося визначити для {{ asked.unclear }}.</p>
+<p class="small mut">Розділ визначають заголовки в тексті. З 91 перевіреної вручну згадки сумнівними були 3.</p></section>
+<section class="panel chart mt4" aria-labelledby="h-hist"><h2 id="h-hist">У часі</h2>
+{{ history_chart('history', history, [['skill', name, false]], unit, 'Частка вакансій з навичкою ' ~ name ~ ' у часі, відсотки') }}</section>{% endif %}
 {% if co %}<h2 class="mt4">Разом із цим</h2>
 <p class="small mut">Із {{ groups }} вакансій, де є «{{ name }}». Lift показує, у скільки разів частіше за середнє по вибірці: більше 1 — зв'язок є, але це не причинність.</p>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Супутні навички"><table class="sortable"><thead><tr><th scope="col">Навичка</th><th scope="col" class="n">Вакансій</th><th scope="col" class="n">%</th><th scope="col" class="n">Lift</th></tr></thead>
 <tbody>{% for c in co %}<tr><td><a href="/skills/{{ c.skill|urlencode }}{{ qs() }}">{{ c.skill }}</a></td><td class="n">{{ c.n }}</td><td class="n" data-v="{{ c.pct }}">{{ c.pct|uk }}%</td><td class="n" data-v="{{ c.lift }}">{{ c.lift|uk }}×</td></tr>{% endfor %}</tbody></table></div>{% endif %}
-<h2>Оголошення</h2>
+{% if rows %}<h2>Оголошення</h2>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Оголошення з навичкою"><table class="sortable"><thead><tr><th scope="col">Джерело</th><th scope="col">Вакансія</th><th scope="col">Компанія</th><th scope="col" class="opt">Розділ</th><th scope="col" data-nosort>Контекст</th></tr></thead>
-<tbody>{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title[:80] }}</a></td><td>{{ r.company }}</td>
-<td class="opt"><span class="tag">{{ r.section|section }}</span></td><td class="small mut">{{ r.evidence }}</td></tr>{% endfor %}</tbody></table></div>
+<tbody>{% for r in rows %}<tr><td>{{ r.source }}</td><td><a href="/vacancy/{{ r.source }}/{{ r.id }}{{ qs() }}">{{ r.title|truncate(80, False, '…', 0) }}</a></td><td>{{ r.company }}</td>
+<td class="opt"><span class="tag">{{ r.section|section }}</span></td><td class="small mut">{{ r.evidence }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock body %}

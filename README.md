@@ -10,7 +10,7 @@ and exports. Skills are found by a hand-maintained dictionary with a quoted piec
 | `collector/` | Daily collection (DOU, Djinni, robota.ua, the open [ATS dataset](https://github.com/kalil0321/ats-scrapers)), skill extraction, deduplication, monthly market figures (`market.py`), health check. |
 | `migrations/` | Plain SQL migrations applied by the collector. |
 | `corpus_ui/` | Flask analytics UI: dashboard, analysis pages, CSV/ZIP export, PDF report. |
-| `public/` | Static files (CSS, JS, favicon); Vercel serves this folder from its CDN. |
+| `public/` | Static files (CSS, JS, icons, web app manifest, `sw.js` for offline use); Vercel serves this folder from its CDN. |
 | `app.py` | Entrypoint for Vercel (`from corpus_ui.app import app`). |
 | `.github/workflows/` | `tests` (every PR), `collect` (3 times a day), `health` (twice a day). |
 

@@ -71,7 +71,7 @@ def keep_page(resp):
         request.method != "GET"
         or resp.status_code != 200
         or resp.is_streamed
-        or request.endpoint in ("static", "favicon")
+        or request.endpoint in ("static", "favicon", "service_worker")
     ):
         return resp
     pages = _cache.get("pages")
@@ -110,7 +110,11 @@ def noindex(resp):
 def shared_cache(resp):
     """Everything is public and read-only and the data changes a few times a day, so the CDN may answer for 5 minutes
     (and serve the old copy while it refreshes). That keeps repeated and automated requests away from the database."""
-    if resp.status_code == 200 and request.method == "GET" and request.endpoint not in (None, "static", "favicon"):
+    if (
+        resp.status_code == 200
+        and request.method == "GET"
+        and request.endpoint not in (None, "static", "favicon", "service_worker")
+    ):
         resp.headers.setdefault("Cache-Control", "public, max-age=0, s-maxage=300, stale-while-revalidate=3600")
     elif resp.status_code >= 400:
         resp.headers.setdefault("Cache-Control", "no-store")
@@ -120,6 +124,12 @@ def shared_cache(resp):
 @app.route("/favicon.ico")
 def favicon():
     return send_from_directory(ROOT / "public", "favicon.ico", mimetype="image/x-icon", max_age=86400)
+
+
+@app.route("/sw.js")
+def service_worker():
+    """At the root, because a service worker only serves addresses below its own."""
+    return send_from_directory(ROOT / "public", "sw.js", mimetype="text/javascript", max_age=0)
 
 
 def connect():
@@ -183,13 +193,45 @@ def filters():
         "start": start,
         "end": end,
         "sources": [s for s in request.args.getlist("source") if s in export.SOURCES],
+        "type": kind if (kind := request.args.get("type", "")) in TYPES else "",
+        "no_deftech": request.args.get("deftech") == "no",
     }
+
+
+TYPES = {**stats.COMPANY_TYPES, stats.UNKNOWN_TYPE: "тип невідомий"}
+
+
+def type_label(f):
+    parts = [f"тип компанії: {TYPES[f['type']]}"] if f["type"] else []
+    return ", ".join(parts + ["без дефтеху"] * f["no_deftech"])
+
+
+def type_note():
+    """What the company filter left, for the line under the filters; None when it is off."""
+    f = filters()
+    if not type_label(f):
+        return None
+    c = corpus()
+    groups = stats.by_group(chosen(c, {**f, "type": "", "no_deftech": False}))
+    return {
+        "label": type_label(f),
+        "n": len({r["group"] for r in chosen(c, f)}),
+        "of": len(groups),
+        "unknown": sum(1 for g in groups.values() if not stats.group_type(g))
+        if f["type"] not in ("", stats.UNKNOWN_TYPE)
+        else 0,
+    }
+
+
+def chosen(c, f):
+    rows = stats.of_type(c["rows"], f["type"], f["no_deftech"])
+    return stats.in_scope(stats.filter_period(rows, f["start"], f["end"]), f["qa_only"])
 
 
 def scoped():
     """-> (corpus, filters, rows): listings in the chosen scope that were active in the chosen period."""
     c, f = corpus(), filters()
-    rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
+    rows = chosen(c, f)
     return c, f, rows
 
 
@@ -253,13 +295,15 @@ def qs(**over):
         "scope": "all" if request.args.get("scope") == "all" else "",  # the default is left out: one page, one address
         "from": request.args.get("from", ""),
         "to": request.args.get("to", ""),
+        "type": request.args.get("type", ""),
+        "deftech": request.args.get("deftech", ""),
     }
     p.update(over)
     # filters that belong to the current page survive a period change
     keep = [
         (k, v)
         for k, v in request.args.items(multi=True)
-        if over and k in ("q", "source", "cat", "level", "remote", "by", "v", "age") and v
+        if over and k in ("q", "source", "cat", "level", "remote", "by", "v", "age", "role") and v
     ]
     query = urlencode([(k, v) for k, v in p.items() if v not in ("", None)] + keep)
     return "?" + query if query else ""
@@ -371,6 +415,10 @@ def robots_txt():
 def common():
     return {
         "scope": request.args.get("scope", "qa"),
+        "types": TYPES,
+        "type_": request.args.get("type", ""),
+        "no_deftech": request.args.get("deftech") == "no",
+        "type_note": type_note,
         "last_collect": last_collect,
         "utc": UTC,
         "path": request.path,
@@ -484,7 +532,9 @@ def _day_changes():
     c, as_of = corpus(), last_collect()
     if not as_of:
         abort(404)
-    return c, as_of, stats.changes(stats.in_scope(c["rows"], filters()["qa_only"]), as_of)
+    f = filters()
+    rows = stats.in_scope(stats.of_type(c["rows"], f["type"], f["no_deftech"]), f["qa_only"])
+    return c, as_of, stats.changes(rows, as_of, start=stats.backfill_end(c["rows"]))
 
 
 @app.route("/new")
@@ -498,6 +548,7 @@ def new():
         groups=[
             ("Нові вакансії", "new", newest(d["new"])),
             ("Вперше побачені, але опубліковані раніше", "older", newest(d["older"])),
+            ("Нові оголошення вже відомих вакансій", "again", newest(d["again"])),
             ("Не бачили вже добу", "gone", newest(d["gone"])),
         ],
         coverage=stats.quality([], c["coverage"])["coverage"],
@@ -506,7 +557,7 @@ def new():
 
 @app.route("/new.json")
 def new_json():
-    """The same as /new in one file for a script or an agent: every listing with its facts, no vacancy texts."""
+    """The same as /new in one file for a script or an agent: the listings with their facts, no vacancy texts."""
     c, as_of, d = _day_changes()
     cols, rows = export.listings(None, c["rows"], None, None, None)
     by_key = {(r[0], r[1]): dict(zip(cols, r)) for r in rows}
@@ -514,10 +565,12 @@ def new_json():
         "data_as_of": as_of,
         "since": d["since"],
         "scope": "qa" if filters()["qa_only"] else "all",
+        "company_type": filters()["type"] or None,
+        "without_deftech": filters()["no_deftech"],
         "sources_last_run": stats.quality([], c["coverage"])["coverage"],
         "coverage_changes": [{"first_collected": since, "added": what} for since, what in c.get("widened", [])],
-        "note": "gone means not seen for a day; a saturated or failed query means a source was not read in full",
-        **{k: [by_key[(r["source"], r["id"])] for r in d[k]] for k in ("new", "older", "gone")},
+        "note": "new and older hold one listing per vacancy; again is a new listing of a vacancy already known; gone means not seen on any site for a day; a saturated or failed query means a source was not read in full",
+        **{k: [by_key[(r["source"], r["id"])] for r in d[k]] for k in ("new", "older", "again", "gone")},
     }
     return Response(json.dumps(body, ensure_ascii=False, default=lambda v: v.isoformat()), mimetype="application/json")
 
@@ -526,17 +579,39 @@ def new_json():
 def skills():
     _c, _f, rows = scoped()
     cat = request.args.get("cat")
-    return render_template("skills.html", t=stats.skill_table(rows, cat), cat=cat)
+    h = stats.skill_history(rows)
+    lines = [("ai", "Просять AI", h["ai"])]
+    lines += [(n.lower(), n, h["skills"][n]) for n in ("Playwright", "Python", "TypeScript") if n in h["skills"]]
+    return render_template(
+        "skills.html",
+        t=stats.skill_table(rows, cat),
+        cat=cat,
+        history=stats.history_lines(h, {k: counts for k, _n, counts in lines}),
+        series=[[k, name, i % 2 == 1] for i, (k, name, _c) in enumerate(lines)],
+        unit=h["unit"],
+    )
 
 
 @app.route("/skills/<path:name>")
 def skill(name):
-    _c, _f, rows = scoped()
+    c, _f, rows = scoped()
     found = stats.skill_vacancies(rows, name)
     if not found:
-        abort(404)
+        if not any(name in r["skills"] for r in c["rows"]):
+            abort(404)
+        return render_template("skill.html", name=name, rows=[], groups=0)  # the filters left none of it
     co, groups = stats.co_skills(rows, name)
-    return render_template("skill.html", name=name, rows=found, co=co, groups=groups)
+    h = stats.skill_history(rows)
+    return render_template(
+        "skill.html",
+        name=name,
+        rows=found,
+        co=co,
+        groups=groups,
+        asked=next(x for x in stats.skill_table(rows)["rows"] if x["skill"] == name),
+        history=stats.history_lines(h, {"skill": h["skills"].get(name, [0] * len(h["days"]))}),
+        unit=h["unit"],
+    )
 
 
 @app.route("/market")
@@ -653,10 +728,12 @@ def compare():
 
 @app.route("/companies/<path:name>")
 def company(name):
-    _c, _f, rows = scoped()
+    c, _f, rows = scoped()
     d = stats.compare(rows, "company", name)
     if not d["n"]:
-        abort(404)
+        if not any(r["company"] == name for r in c["rows"]):
+            abort(404)
+        d = None  # the filters left none of its vacancies
     return render_template("compare.html", by="company", value=name, d=d, single=True)
 
 
@@ -712,13 +789,17 @@ def quality():
     return render_template("quality.html", q=stats.quality(rows, c["coverage"]), space=c.get("storage"))
 
 
+PAGE = 200
+
+
 @app.route("/vacancies")
 def vacancies():
     c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
     level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
     within = request.args.get("age", type=int)  # published in the last N days; a listing without a date never matches
-    now = datetime.now(UTC)
+    now, role = datetime.now(UTC), request.args.get("role", "")
+    in_role = {gid for gid, g in stats.group_info(rows).items() if role in stats.roles_of(g)[0]} if role else ()
     found = [
         r
         for r in rows
@@ -726,16 +807,24 @@ def vacancies():
         and (not q or q in r["title"].lower() or q in r["company"].lower())
         and (not level or level in [stats.LEVEL_NAMES[x] for x in r["levels"]])
         and (not remote or r["remote"])
+        and (not role or r["group"] in in_role)
         and (within is None or (r["published"] is not None and stats.age_days(r["published"], now) <= within))
     ]
+    pages = max(1, -(-len(found) // PAGE))
+    page = min(max(request.args.get("page", 1, type=int), 1), pages)
     return render_template(
         "vacancies.html",
-        rows=stats.by_date(found, stats.backfill_end(c["rows"]))[:200],
+        rows=stats.by_date(found, stats.backfill_end(c["rows"]))[(page - 1) * PAGE : page * PAGE],
+        page=page,
+        pages=pages,
+        first=(page - 1) * PAGE + 1,
         age=within,
         total=len(found),
         q=q,
         source=source,
         level=level,
+        role=role,
+        roles=stats.ROLE_NAMES,
         levels=list(stats.LEVEL_NAMES.values()),
         remote=remote,
         asked=stats.skill_table(found)["rows"][:10],
@@ -762,7 +851,10 @@ def vacancy(source, ext):
 
 # ------------------------------------------------------------------------------------------------ downloads
 def _qa_keys(c, f):
-    return {(r["source"], r["id"]) for r in c["rows"] if r["qa_like"]} if f["qa_only"] else None
+    if not f["qa_only"] and not type_label(f):
+        return None
+    rows = stats.of_type(c["rows"], f["type"], f["no_deftech"])
+    return {(r["source"], r["id"]) for r in stats.in_scope(rows, f["qa_only"])}
 
 
 def _file(body, mimetype, filename):
@@ -811,7 +903,7 @@ def _meta(c, f):
     return {
         "generated": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "period": period_label(f),
-        "scope": "QA-подібні" if f["qa_only"] else "усі оголошення",
+        "scope": ", ".join(filter(None, ("QA-подібні" if f["qa_only"] else "усі оголошення", type_label(f)))),
         "sources": ", ".join(f["sources"]) or "усі",
         "dict": c["dict"][0] if c["dict"] else "—",
         "dedup": c["match"][1] if c["match"] else "—",
@@ -821,7 +913,7 @@ def _meta(c, f):
 @app.route("/export")
 def export_page():
     f = filters()
-    counts = {}
+    counts = {}  # only for a chosen period: without one the page needs no database and opens when it is down
     if request.args.get("from") or request.args.get("to"):
         c, conn = corpus(), connect()
         try:
@@ -881,7 +973,7 @@ def table_csv(name):
 @app.route("/report")
 def report_page():
     c, f = corpus(), filters()
-    rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
+    rows = chosen(c, f)
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
     return render_template(
         "report.html",
@@ -898,7 +990,7 @@ def report_pdf():
     from corpus_ui import report  # a third of the start-up time, and only this address needs it
 
     c, f = corpus(), filters()
-    rows = stats.in_scope(stats.filter_period(c["rows"], f["start"], f["end"]), f["qa_only"])
+    rows = chosen(c, f)
     rows = [r for r in rows if not f["sources"] or r["source"] in f["sources"]]
     return _file(
         report.build(rows, c["coverage"], _meta(c, f), c["market"]),

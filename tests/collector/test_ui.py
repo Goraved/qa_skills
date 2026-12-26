@@ -1,6 +1,7 @@
 import csv
 import io
 import itertools
+import json
 import os
 import sqlite3
 import time
@@ -82,10 +83,82 @@ def test_skill_table_counts_groups_not_listings():
     rows = [row("dou", "1", "g1", skills=sk), row("djinni", "2", "g1", skills=sk), row("dou", "3", "g2")]
     t = stats.skill_table(rows)
     assert t["total"] == 2
-    assert t["rows"] == [
-        {"skill": "Python", "category": "language", "groups": 1, "pct": 50.0, "by_source": {"dou": 1, "djinni": 1}}
-    ]
+    assert len(t["rows"]) == 1
+    got = {k: t["rows"][0][k] for k in ("skill", "category", "groups", "pct", "by_source")}
+    assert got == {
+        "skill": "Python",
+        "category": "language",
+        "groups": 1,
+        "pct": 50.0,
+        "by_source": {"dou": 1, "djinni": 1},
+    }
     assert stats.skill_table(rows, "process")["rows"] == []
+
+
+def test_a_skill_is_required_when_any_listing_requires_it_and_unclear_is_kept_apart():
+    sk = {"Python": ("language", "requirements", "e")}
+    part = lambda *p: {"Python": set(p)}
+    rows = [
+        row("dou", "1", "g1", skills=sk, sections=part("nice_to_have")),
+        row("djinni", "2", "g1", skills=sk, sections=part("requirements")),
+        row("dou", "3", "g2", skills=sk, sections=part("nice_to_have", "unknown")),
+        row("dou", "4", "g3", skills=sk, sections=part("unknown")),
+    ]
+    r = stats.skill_table(rows)["rows"][0]
+    assert (r["groups"], r["required"], r["nice"], r["unclear"]) == (3, 1, 1, 1)
+
+
+def test_company_filter_keeps_whole_vacancies_and_sees_past_an_agency():
+    rows = [
+        row("dou", "1", "g1", company_type="agency"),
+        row("djinni", "2", "g1", company_type="product"),
+        row("dou", "3", "g2", company_type="product", deftech=True),
+        row("dou", "4", "g3"),
+    ]
+    ids = lambda *a: [r["id"] for r in stats.of_type(rows, *a)]
+    assert ids("product") == ["1", "2", "3"] and ids("product", True) == ["1", "2"]
+    assert ids("agency") == [] and ids("unknown") == ["4"] and ids("", True) == ["1", "2", "4"]
+
+
+def test_role_comes_from_the_title_first_then_from_what_is_required():
+    def role(roles=(), **skills):
+        sk = {n.replace("_", " "): (cat, "x", "e") for n, (cat, _p) in skills.items()}
+        parts = {n.replace("_", " "): {p} for n, (_c, p) in skills.items()}
+        info = stats.group_info([row("dou", "1", "g", roles=list(roles), skills=sk, sections=parts)])
+        return stats.roles_of(info["g"])
+
+    must, nice = ("web_automation", "requirements"), ("web_automation", "nice_to_have")
+    assert role(["manual"], Playwright=must) == ({"manual"}, "title")
+    assert role(Playwright=must) == ({"automation"}, "text")
+    assert role(Playwright=nice) == (set(), None)
+    assert role(UART=("embedded", "requirements"), UAV=("embedded", "requirements")) == (set(), None)
+    assert role(UART=("embedded", "requirements"), Electronics=("embedded", "requirements"))[0] == {"hardware"}
+
+
+def test_history_skips_unfinished_days_and_later_added_queries_and_turns_to_weeks():
+    at = lambda d: datetime(2026, 12, 1, 12, tzinfo=UTC) + timedelta(days=d)
+    sk = {"Python": ("language", "requirements", "e")}
+    rows = [
+        row("dou", "1", "1", first_seen=at(0), last_seen=at(5), skills=sk),
+        row("dou", "2", "2", first_seen=at(2), last_seen=at(5)),
+        row("ats", "3", "3", first_seen=at(2), last_seen=at(5), skills=sk, added=True),
+    ]
+    h = stats.skill_history(rows)
+    assert h["unit"] == "day" and h["days"][0] == "2026-12-02" and h["days"][-1] == "2026-12-05"
+    assert h["total"] == [1, 2, 2, 2] and h["skills"]["Python"] == [1, 1, 1, 1]
+    h = stats.skill_history([row("dou", "1", "1", first_seen=at(0), last_seen=at(40), skills=sk)])
+    assert h["unit"] == "week" and h["days"][0] == "2026-12-07" and len(h["days"]) == 4
+    assert stats.skill_history([])["days"] == []
+
+
+def test_company_filter_reaches_downloads_also_for_all_listings(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    lines = lambda url: len(client.get(url).get_data(as_text=True).strip().splitlines())
+    everything = lines("/export/listings.csv?scope=all")
+    assert everything > 1 and lines("/export/listings.csv?scope=all&type=state") == 1
+    assert lines("/export/listings.csv?scope=all&type=unknown") <= everything
+    page = client.get("/skills?type=state").get_data(as_text=True)
+    assert "Лише частина ринку" in page and "type=state" in page
 
 
 def test_overview_reports_cross_source_share():
@@ -687,6 +760,22 @@ def test_favicon_is_served_and_linked():
     assert client.get("/static/favicon.svg").status_code == 200 and client.get("/static/ui.css").status_code == 200
 
 
+def test_site_can_be_installed_with_its_name_and_icons(conn, tmp_path, monkeypatch):
+    client = _client(conn, tmp_path, monkeypatch)
+    page = client.get("/").get_data(as_text=True)
+    manifest = json.loads(client.get(re.search(r'rel="manifest" href="([^"]+)"', page)[1]).data)
+    assert manifest["short_name"] == "QA SKILLS" and manifest["display"] == "standalone" and manifest["scope"] == "/"
+    icons = {i["src"]: i["sizes"] for i in manifest["icons"]}
+    icons[re.search(r'rel="apple-touch-icon" href="([^"]+)"', page)[1]] = "180x180"
+    assert len(icons) == 4 and any(i.get("purpose") == "maskable" for i in manifest["icons"])
+    for src, size in icons.items():
+        png = client.get(src).data
+        width, height = int.from_bytes(png[16:20]), int.from_bytes(png[20:24])
+        assert png[1:4] == b"PNG" and f"{width}x{height}" == size
+    worker = client.get("/sw.js")
+    assert worker.mimetype == "text/javascript" and "s-maxage" not in worker.headers["Cache-Control"]
+
+
 def test_public_site_needs_no_login_and_does_not_republish_vacancy_texts(conn, tmp_path, monkeypatch):
     import zipfile
 
@@ -1123,8 +1212,21 @@ def test_changes_tell_new_from_backfill_from_gone():
         row("dou", "long-gone", "6", first_seen=at(19), last_seen=at(21)),
     ]
     d = stats.changes(rows, as_of)
-    got = {k: [r["id"] for r in d[k]] for k in ("new", "older", "gone")}
+    got = {k: sorted(r["id"] for r in d[k]) for k in ("new", "older", "gone")}
     assert got == {"new": ["fresh", "no-date"], "older": ["old"], "gone": ["gone"]}
+    # a source added today brings no news; a repost is not new, and what it replaces is not gone
+    more = [
+        row("ats", "first-read", "8", first_seen=at(25, 6), last_seen=at(25)),
+        row("dou", "repost", "5", first_seen=at(25, 6), published=at(25), last_seen=at(25)),
+        row("dou", "twin", "4", first_seen=at(25, 6), last_seen=at(25)),
+    ]
+    got = {k: [r["id"] for r in v] for k, v in stats.changes(rows + more, as_of).items() if k != "since"}
+    assert {k: sorted(v) for k, v in got.items()} == {
+        "new": ["fresh", "no-date"],
+        "older": ["old"],
+        "again": ["repost"],
+        "gone": [],
+    }
     assert stats.changes(rows[:1], at(19, 13))["new"] == []  # the first collection itself
     # a source not read since then, failed or read once a day, has closed nothing
     unread = [row("ats", "a", "7", first_seen=at(19), last_seen=at(23, 20))]
@@ -1221,15 +1323,39 @@ def test_list_order_puts_listings_of_unknown_age_last():
     rows = [
         row("dou", "backfill-undated", "1", first_seen=at(19)),
         row("dou", "published-18", "2", first_seen=at(19), published=at(18)),
-        row("robota", "seen-21", "3", first_seen=at(21)),
+        row("dou", "seen-21", "3", first_seen=at(21)),
+        row("ats", "added-later-undated", "5", first_seen=at(22)),
         row("dou", "published-20", "4", first_seen=at(21), published=at(20)),
     ]
     assert [r["id"] for r in stats.by_date(rows, stats.backfill_end(rows))] == [
         "seen-21",
         "published-20",
         "published-18",
+        "added-later-undated",
         "backfill-undated",
     ]
+
+
+def test_a_standing_posting_of_a_career_page_is_not_demand():
+    old, now = datetime(2025, 12, 1, tzinfo=UTC), datetime(2026, 12, 26, tzinfo=UTC)
+    assert stats.standing("ats", old, now) and not stats.standing("dou", old, now)
+    assert not stats.standing("ats", None, now) and not stats.standing("ats", datetime(2026, 1, 1), now)
+
+
+def test_djinni_fields_go_by_their_scale_and_add_up():
+    asked = [("5 років досвіду", "Англійська - B2"), ("0.5 років досвіду", "Англійська - Немає"), (None, None)]
+    asked += [("5 років досвіду", "Англійська - A1")]
+    rows = [row("djinni", str(i), str(i), experience=x, english=e) for i, (x, e) in enumerate(asked)]
+    m = stats.market(rows)
+    assert [x["name"][:3] for x in m["experience"]] == ["0.5", "5 р", "не "]
+    assert [x["name"][-2:] for x in m["english"]] == ["ає", "A1", "B2", "но"]
+    assert sum(x["n"] for x in m["experience"]) == sum(x["n"] for x in m["english"]) == 4
+
+
+def test_a_general_word_and_its_kind_are_not_a_pair():
+    skills = {"AI tools": ("ai_usage", "r", "e"), "Claude": ("ai_usage", "r", "e"), "Python": ("language", "r", "e")}
+    pairs = {p["pair"] for p in stats.stacks([row("dou", "1", "1", skills=skills)])["pairs"]}
+    assert pairs == {"AI tools + Python", "Claude + Python"}
 
 
 def test_a_bar_without_a_link_keeps_its_name_apart_from_the_count():

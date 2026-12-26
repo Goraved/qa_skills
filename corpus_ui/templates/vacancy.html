@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}{{ r.title[:40] }}{% endblock title %}
+{% extends "base.html" %}{% block title %}{{ r.title|truncate(40, False, '…', 0) }}{% endblock title %}
 {% block filters %}{% endblock filters %}
 {% block head %}<p class="small" data-page-only><a href="/vacancies{{ qs() }}">← Усі вакансії</a></p><h1>{{ r.title }}</h1>
 <p class="lede">{{ r.source }} · {{ r.company }}{% if r.company_type %} ({{ r.company_type|company_type }}){% endif %}{% if r.deftech %} <span class="tag">дефтех</span>{% endif %} · <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">оригінал на сайті джерела</a></p>{% endblock head %}
@@ -24,5 +24,5 @@
 {% else %}<p class="empty">Навичок словника в тексті не знайдено.</p>{% endif %}
 {% if same %}<h2>Те саме оголошення в інших джерелах</h2>
 <div class="tbl-wrap"><table><tbody>
-{% for s in same %}<tr><td>{{ s.source }}</td><td><a href="/vacancy/{{ s.source }}/{{ s.id }}{{ qs() }}">{{ s.title[:80] }}</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% for s in same %}<tr><td>{{ s.source }}</td><td><a href="/vacancy/{{ s.source }}/{{ s.id }}{{ qs() }}">{{ s.title|truncate(80, False, '…', 0) }}</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock body %}

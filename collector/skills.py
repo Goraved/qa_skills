@@ -72,7 +72,7 @@ CATEGORIES = {
 EVIDENCE_PAD = 50
 STOP_PAD = 25
 
-# Heading-like words; a match belongs to the nearest marker before it. Heuristic (method section_v1): unmeasured.
+# Heading-like words; a match belongs to the nearest marker before it. Heuristic (method section_v2), see _SECTION_METHOD.
 _SECTION_MARKERS = {
     "nice_to_have": r"буде плюсом|будуть плюсом|буде перевагою|будет плюсом|nice[- ]to[- ]have|would be a plus|is a plus|"
     r"as a plus|will be a plus|бажано|було б плюсом|бонусом|preferred|a bonus",
@@ -84,6 +84,12 @@ _SECTION_MARKERS = {
     "offer": r"ми пропонуємо|we offer|what we offer|умови роботи|benefits|пропонуємо|можливості для вас|why join us",
     "company": r"про компанію|about us|about the company|who we are|хто ми|про нас",
 }
+# "Playwright (preferred)" or "Postman is a plus" inside a sentence speaks of that one thing. Only a heading, with a
+# capital letter or a colon, opens a whole part of the text; the texts have no line breaks to tell them apart by.
+_PLUS_AFTER = re.compile(
+    r"[^.,;:•]{0,40}?(?:буде плюсом|будуть плюсом|буде перевагою|(?:is|as|would be|will be) a plus|nice to have)(?!\s*:)"
+)
+_SECTION_METHOD = b"section_v2"  # part of the dictionary version: a new rule re-reads the texts
 _MARKERS = [(label, re.compile(rx, re.IGNORECASE)) for label, rx in _SECTION_MARKERS.items()]
 
 
@@ -135,7 +141,7 @@ def load_dictionary(path: Path = DICTIONARY) -> Dictionary:
                 tuple(re.compile(s) for s in entry.get("stop", [])),
             )
         )
-    return Dictionary(hashlib.sha256(raw).hexdigest()[:12], tuple(skills))
+    return Dictionary(hashlib.sha256(raw + _SECTION_METHOD).hexdigest()[:12], tuple(skills))
 
 
 @dataclass(frozen=True)
@@ -145,6 +151,15 @@ class Match:
     end: int
     section: str
     evidence: str
+
+
+def _markers_in(text):
+    return [
+        (label, m.start())
+        for label, rx in _MARKERS
+        for m in rx.finditer(text)
+        if label != "nice_to_have" or m[0][0].isupper() or re.match(r"\W{0,3}:", text[m.end() : m.end() + 6])
+    ]
 
 
 def _section_at(text, pos, markers):
@@ -157,7 +172,7 @@ def _section_at(text, pos, markers):
 
 def find_matches(text: str, dictionary: Dictionary, default_section: str | None = None) -> list[Match]:
     """All dictionary hits in `text`, minus stop contexts and hits inside a longer hit of another skill."""
-    markers = [] if default_section else [(lab, m.start()) for lab, rx in _MARKERS for m in rx.finditer(text)]
+    markers = [] if default_section else _markers_in(text)
     raw = []
     for skill in dictionary.skills:
         for pattern in skill.patterns:
@@ -179,7 +194,8 @@ def find_matches(text: str, dictionary: Dictionary, default_section: str | None 
     out = []
     for sk, s, e in kept:
         ev = text[max(0, s - EVIDENCE_PAD) : e + EVIDENCE_PAD].strip()
-        out.append(Match(sk, s, e, default_section or _section_at(text, s, markers), ev))
+        plus = "nice_to_have" if _PLUS_AFTER.match(text, e) else None
+        out.append(Match(sk, s, e, default_section or plus or _section_at(text, s, markers), ev))
     return sorted(out, key=lambda m: m.start)
 
 

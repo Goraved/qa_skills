@@ -148,7 +148,9 @@ details.more[open]>summary::after{content:"▴"}
 .how dd{margin:0 0 var(--s2);color:var(--mut);max-width:72ch}
 
 /* ---------- tables ---------- */
-.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* a shadow at the edge where a wide table goes on */
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;background:linear-gradient(90deg,var(--bg) 40%,transparent) 0 0/3rem 100% no-repeat local,linear-gradient(270deg,var(--bg) 40%,transparent) 100% 0/3rem 100% no-repeat local,linear-gradient(90deg,var(--line),transparent) 0 0/.75rem 100% no-repeat scroll,linear-gradient(270deg,var(--line),transparent) 100% 0/.75rem 100% no-repeat scroll}
+.panel .tbl-wrap{background:none}
 .tbl-wrap:focus-visible{outline-offset:-2px}
 table{width:100%;border-collapse:collapse}
 caption{text-align:left;color:var(--mut);font-size:.875rem;padding:0 0 var(--s2)}
@@ -171,7 +173,8 @@ td.heat{background:color-mix(in srgb,var(--acc) calc(var(--v,0)*.4%),var(--surfa
 @container (max-width:30rem){table.diff :is(th,td){padding-inline:var(--s1);font-size:.875rem}table.diff td.n{white-space:nowrap}}
 .vlist{list-style:none;padding:0;margin:0 0 var(--s4)}
 .vlist li{padding:var(--s2) 0;border-bottom:1px solid var(--line)}
-.bar select{max-width:min(18rem,100%)}
+.bar select{max-width:min(14rem,100%)}
+.bar input[type=search]{min-width:12rem;width:12rem}
 .terms{display:grid;grid-template-columns:minmax(8rem,14rem) minmax(0,60ch);gap:var(--s2) var(--s4)}
 .terms dt{font-weight:600}.terms dd{margin:0}
 @media (max-width:40rem){.terms{grid-template-columns:minmax(0,1fr)}.terms dd{margin:0 0 var(--s3)}}

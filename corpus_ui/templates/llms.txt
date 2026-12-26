@@ -20,6 +20,7 @@
 
 ## Параметри адреси
 
+- `type=` — лише компанії цього типу: product, service, hybrid, inhouse, state, agency, hidden, unknown; `deftech=no` — без оборонних. Діє на сторінки, таблиці, експорт і new.json; market_year, candidates і qa_fit не змінює.
 - `scope=all` — усі зібрані оголошення; без параметра лише QA-подібні.
 - `from=РРРР-ММ-ДД`, `to=РРРР-ММ-ДД` — оголошення, активні в цьому періоді (файли `/table/` та `/export/`, сторінки).
 - `source=dou`, `source=djinni`, `source=robota`, `source=ats` — лише ці сайти, можна повторити (файли `/table/` та `/export/`).
