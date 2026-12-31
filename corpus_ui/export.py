@@ -104,6 +104,7 @@ def listings(conn, rows, start, end, sources):
         if sources and r["source"] not in sources:
             continue
         sal = r["salary"] or (None, None)
+        uah = r["salary_uah"] or (None, None)
         out.append(
             (
                 r["source"],
@@ -138,6 +139,8 @@ def listings(conn, rows, start, end, sources):
                 stats.age_days(r["published"], now),
                 r["republished"],
                 r["per_day"],
+                *uah,
+                r["deferment"],
                 *(sorted(shared.get(r["group"], {}).get(field, {})) for field in stats.SHARED_FACTS),
                 r["company_type"],
                 r["english_text"],
@@ -280,6 +283,9 @@ COLUMN_NAMES = {
         "age_days",
         "republished",
         "applications_per_day",
+        "salary_uah_min",
+        "salary_uah_max",
+        "deferment",
         "group_work_format",
         "group_experience",
         "group_english",
@@ -639,6 +645,9 @@ def _vacancies_table(rows):
         "role_source",
         "required_skills",
         "nice_skills",
+        "salary_uah_min",
+        "salary_uah_max",
+        "deferment",
     ]
     return cols, [
         (
@@ -665,6 +674,8 @@ def _vacancies_table(rows):
             v["role_source"],
             v["required_skills"],
             v["nice_skills"],
+            *v["salary_uah"],
+            v["deferment"],
         )
         for v in stats.vacancies(rows)
     ]
@@ -717,7 +728,7 @@ TABLE_ABOUT = {
     "ai_profile": "Навички, які з AI просять частіше чи рідше, ніж у вакансіях без AI з таким самим обсягом вимог.",
     "market_year": "DOU: категорії за рік, QA за досвідом, віддалена робота, ринок з оборонними компаніями й без. Період сторінки не впливає.",
     "candidates": "Djinni: кандидатів на вакансію, відгуки, зарплати й очікування за категоріями. Період сторінки не впливає.",
-    "qa_fit": "Djinni, QA Manual і QA Automation: кандидати, вакансії й відгуки за досвідом і форматом роботи.",
+    "qa_fit": "Djinni, QA Manual, QA Automation і QA Hardware: кандидати, вакансії й відгуки за досвідом і форматом роботи.",
     "companies": "Роботодавці (без агенцій і NDA): тип, кількість вакансій і головні навички.",
     "competition": "Перегляди й відгуки Djinni за зрізами.",
     "market": "Рівні, ролі (roles — з назви, role — з назви або тексту), компанії та поля Djinni.",

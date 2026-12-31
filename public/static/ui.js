@@ -474,37 +474,42 @@
      greedily, the most unusual first, and one that would overlap is left to the tooltip and the table */
   const market = (box) => {
     const pts = JSON.parse(box.nextElementSibling.textContent), average = Number(box.dataset.average);
+    const usd = box.dataset.x === "usd", unit = usd ? 500 : 50;
     responsive(box, (width) => {
       const W = Math.round(width), H = Math.round(Math.min(520, Math.max(380, W * 0.55))), m = { l: 44, r: 12, t: 24, b: 44 };
       const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": box.dataset.label });
       box.replaceChildren(svg);
       const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), lg = Math.log10;
-      const x0 = Math.floor(Math.min(...xs, 0) / 50) * 50, x1 = Math.ceil(Math.max(...xs, 0) / 50) * 50;
+      const low = usd ? xs : [...xs, 0];
+      const x0 = Math.floor(Math.min(...low) / unit) * unit, x1 = Math.ceil(Math.max(...low) / unit) * unit;
       const y0 = lg(Math.min(...ys) * 0.8), y1 = lg(Math.max(...ys) * 1.25);
       const X = (v) => m.l + ((v - x0) / (x1 - x0)) * (W - m.l - m.r), Y = (v) => H - m.b - ((lg(v) - y0) / (y1 - y0)) * (H - m.t - m.b);
       const text = (a, s) => { const n = el("text", a, svg); n.textContent = s; return n; };
-      const step = (x1 - x0) / 50 > W / 60 ? 100 : 50;
+      const step = (x1 - x0) / unit > W / 60 ? 2 * unit : unit;
       for (let v = x0; v <= x1; v += step) {
         el("line", { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, class: v === 0 ? "axis" : "grid-l" }, svg);
-        text({ x: X(v), y: H - m.b + 17, "text-anchor": "middle" }, v > 0 ? `+${v}%` : `${v}%`.replace("-", "\u2212"));
+        text({ x: X(v), y: H - m.b + 17, "text-anchor": "middle" }, usd ? `$${v}` : v > 0 ? `+${v}%` : `${v}%`.replace("-", "\u2212"));
       }
       for (const v of [1, 3, 10, 30, 100, 300]) {
         if (lg(v) < y0 || lg(v) > y1) continue;
         el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "grid-l" }, svg);
         text({ x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, String(v));
       }
-      text({ x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }, "Зміна кількості вакансій за рік");
+      text({ x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }, usd ? "Зарплата у вакансіях, $ на місяць" : "Зміна кількості вакансій за рік");
       text({ x: 4, y: 12 }, "Відгуків на вакансію (логарифмічна шкала)");
       const taken = pts.map((p) => ({ x: X(p.x) - 6, y: Y(p.y) - 6, width: 12, height: 12 }));
       if (average) {
         el("line", { x1: m.l, x2: W - m.r, y1: Y(average), y2: Y(average), class: "ref" }, svg);
         taken.push(text({ x: W - m.r, y: Y(average) - 5, "text-anchor": "end" }, `увесь DOU: ${fmt.format(average)}`).getBBox());
       }
-      const far = (p) => Math.abs(p.x) / 100 + Math.abs(lg(p.y / (average || 10)));
+      const far = (p) => Math.abs(p.x) / (usd ? 2000 : 100) + Math.abs(lg(p.y / (average || 10)));
       [...pts].sort((a, b) => (b.main || 0) - (a.main || 0) || far(b) - far(a)).forEach((p) => {
-        const tip = `${p.name}: вакансій ${p.x > 0 ? "+" : p.x < 0 ? "\u2212" : ""}${Math.abs(p.x)}%, відгуків на вакансію ${fmt.format(p.y)}, вакансій тепер ${p.n}`;
+        const x = usd ? `зарплата близько $${fmt.format(p.x)}` : `вакансій ${p.x > 0 ? "+" : p.x < 0 ? "\u2212" : ""}${Math.abs(p.x)}%`;
+        const tip = `${p.name}: ${x}, відгуків на вакансію ${fmt.format(p.y)}, вакансій тепер ${p.n}`;
         el("circle", { cx: X(p.x), cy: Y(p.y), r: p.main ? 7 : 5, class: "pt", fill: p.main ? "var(--hot)" : "var(--acc)", tabindex: 0, role: "img", "aria-label": tip, "data-tip": tip }, svg);
-        for (const [dx, dy, anchor] of [[9, 4, "start"], [-9, 4, "end"], [0, -10, "middle"], [0, 18, "middle"]]) {
+        // a highlighted point gets more places to try, so it is named even in a crowd
+        const more = p.main ? [[8, -12, "start"], [-8, -12, "end"], [8, 20, "start"], [-8, 20, "end"]] : [];
+        for (const [dx, dy, anchor] of [[9, 4, "start"], [-9, 4, "end"], [0, -10, "middle"], [0, 18, "middle"], ...more]) {
           const n = text({ x: X(p.x) + dx, y: Y(p.y) + dy, "text-anchor": anchor, class: p.main ? "main" : "" }, p.name), b = n.getBBox();
           const free = b.x > m.l && b.x + b.width < W && !taken.some((t) => b.x < t.x + t.width && t.x < b.x + b.width && b.y < t.y + t.height && t.y < b.y + b.height);
           if (free) { taken.push(b); break; }

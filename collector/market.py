@@ -41,16 +41,39 @@ DJINNI_CATEGORIES = (
 _QA_CUTS = (
     "exp=0", "exp=1", "exp=2", "exp=3", "exp=5", "work_format=office", "work_format=partly_remote", "work_format=full_remote",
 )  # fmt: skip
-DJINNI_SLICES = {"qa_manual": _QA_CUTS, "qa_automation": _QA_CUTS}
+DJINNI_SLICES = {"qa_manual": _QA_CUTS, "qa_automation": _QA_CUTS, "qa_hardware": _QA_CUTS}
 EXPECT = "candidates_expecting_"  # + the lower bound of a salary band + "_now"
 MIN_AGE_HOURS = 20
 
 _MONTHS = {
     m: i for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)
 }
-_POINT = re.compile(
-    r"'date':\s*'(\w{3}).(\d\d)',\s*'vacancies':\s*(\d+),\s*'vacancies_email':\s*(\d+),\s*'feedbacks':\s*(\d+)"
-)
+# the DOU page draws its two charts in HTML: vacancies are repeated as CSV in a comment, applications per vacancy
+# only as points, each with its height (percent of the top mark of the axis) and a rounded figure in its tooltip
+_CSV = re.compile(r"<!-- CSV:(.*?)-->", re.DOTALL)
+_RATIO_CHART = 'aria-label="Відгуків на вакансію"'
+_MARK = re.compile(r'class="mark"[^>]*><span>([^<]+)</span>')
+_POINT = re.compile(r'--y:\s*([\d.]+)%[^>]*data-tip="(\S+) (\d{4})&#10;відгуків на вакансію: ([^"]+)"')
+_UK_MONTHS = {
+    m: i
+    for i, m in enumerate(
+        [
+            "січень",
+            "лютий",
+            "березень",
+            "квітень",
+            "травень",
+            "червень",
+            "липень",
+            "серпень",
+            "вересень",
+            "жовтень",
+            "листопад",
+            "грудень",
+        ],
+        1,
+    )
+}
 
 
 def _attributes(tag: str) -> dict[str, str]:
@@ -82,17 +105,30 @@ def check_filters(page: str, category: str, slice_: str):
             raise FeedError(f"filter {name}={value!r} was not applied, the page shows {got!r}")
 
 
+def _number(text: str) -> float:
+    return float(re.sub(r"\s|&nbsp;", "", text).replace(",", "."))
+
+
 def parse_dou(page: str) -> list[tuple[str, date, float]]:
-    """(metric, month, value). DOU counts applications only for vacancies answered on the site, so the ratio
-    divides by those, as its own chart does."""
-    out = []
-    for month, year, vacancies, on_site, applications in _POINT.findall(page):
-        day = date(2000 + int(year), _MONTHS[month], 1)
-        out.append(("vacancies", day, int(vacancies)))
-        if int(on_site):
-            out.append(("applications_per_vacancy", day, round(int(applications) / int(on_site), 1)))
-    if not out:
+    """(metric, month, value). The ratio is DOU's own: it counts only vacancies answered on the site."""
+    found = _CSV.search(page)
+    rows = re.findall(r"^(\d{4})-(\d\d),(\d+)\s*$", found[1], re.MULTILINE) if found else []
+    if not rows:
         raise FeedError("no monthly series on the page")
+    out = [("vacancies", date(int(y), int(m), 1), int(v)) for y, m, v in rows]
+    start = page.find(_RATIO_CHART)
+    chart = page[start : found.start()] if start >= 0 else ""
+    top = max((_number(v) for v in _MARK.findall(chart)), default=0)
+    points = _POINT.findall(chart)
+    if not (top and points):
+        raise FeedError("no applications chart on the page")
+    for height, month, year, shown in points:
+        value = float(height) * top / 100
+        # the tooltip is the check that the height was read against the right axis
+        if abs(value - _number(shown)) > max(1.0, value * 0.02):
+            raise FeedError(f"applications chart: height gives {value:.1f}, the tooltip says {shown}")
+        if value:  # a month with nothing to divide by is drawn as zero: it is not a figure
+            out.append(("applications_per_vacancy", date(int(year), _UK_MONTHS[month], 1), round(value, 1)))
     return out
 
 

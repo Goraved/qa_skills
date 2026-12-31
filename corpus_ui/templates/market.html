@@ -20,6 +20,10 @@
  <section class="panel"><h2>Англійська (Djinni)</h2>
 {{ bars('m-en', m.english, m.djinni_listings, 'оголошень') }}</section>
 </div>
+<h2>Бронювання від мобілізації</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Бронювання"><table><caption>Вакансії, де в назві чи тексті згадано бронювання або відстрочку. Відсутність згадки не означає, що бронювання немає; з robota.ua читаємо лише короткий уривок.</caption>
+<thead><tr><th scope="col">Вибірка</th><th scope="col" class="n">Зі згадкою</th><th scope="col" class="n">Усього</th><th scope="col" class="n">Частка</th></tr></thead>
+<tbody>{% for x in m.deferment if x.total %}<tr><td>{{ x.name }}</td><td class="n">{{ x.n }}</td><td class="n">{{ x.total }}</td><td class="n">{{ x.pct|uk }}%</td></tr>{% endfor %}</tbody></table></div>
 <h2>Коли оголошення вперше побачено</h2>
 <div class="tbl-wrap" tabindex="0" role="region" aria-label="Перше бачення"><table><caption>День, коли збір уперше побачив оголошення, а не день публікації. Перші дні містять увесь запас, що вже був на сайтах.</caption>
 <thead><tr><th scope="col">Джерело</th><th scope="col">День</th><th scope="col" class="n">Нових</th></tr></thead>

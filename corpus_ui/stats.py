@@ -406,6 +406,39 @@ def table(counter, total, limit=12):
     return [{"name": k, "n": n, "pct": pct(n, total)} for k, n in counter.most_common(limit)]
 
 
+def salary_by_level(groups, field) -> list[dict]:
+    """Middle of the stated range, per vacancy and level; the last row ("усі") is over every vacancy that states pay."""
+    out = []
+    for lvl in [*LEVEL_NAMES, None, "all"]:
+        mids = []
+        for g in groups.values():
+            r = next((r for r in g if r[field]), None)
+            if r and (lvl == "all" or (lvl in r["levels"] if lvl is not None else not r["levels"])):
+                mids.append(sum(r[field]) / 2)
+        if mids:
+            name = "усі" if lvl == "all" else LEVEL_NAMES.get(lvl, "не вказано в назві")
+            found = {"n": len(mids), "median": round(median(mids)), "low": round(min(mids)), "high": round(max(mids))}
+            out.append({"level": name, **found})
+    return out
+
+
+def deferment(rows) -> list[dict]:
+    """Share of vacancies that mention deferment from mobilisation, among defence companies, others and remote work."""
+    groups = list(by_group(rows).values())
+    cuts = (
+        ("усі вакансії", lambda g: True),
+        ("оборонні компанії", lambda g: any(r["deftech"] for r in g)),
+        ("інші компанії", lambda g: not any(r["deftech"] for r in g)),
+        ("можна віддалено", lambda g: any(r["remote"] for r in g)),
+    )
+    out = []
+    for name, keep in cuts:
+        kept = [g for g in groups if keep(g)]
+        n = sum(1 for g in kept if any(r["deferment"] for r in g))
+        out.append({"name": name, "n": n, "total": len(kept), "pct": pct(n, len(kept))})
+    return out
+
+
 def market(rows):
     groups = by_group(rows)
     total = len(groups)
@@ -424,26 +457,11 @@ def market(rows):
 
     years = lambda name: float(m[0]) if (m := re.search(r"\d+(\.\d+)?", name)) else 0.0
 
-    salary = []
-    for lvl in list(LEVEL_NAMES) + [None]:
-        mids = [
-            sum(r["salary"]) / 2
-            for g in groups.values()
-            for r in g[:1]
-            if r["salary"] and ((lvl is None and not r["levels"]) or (lvl in r["levels"]))
-        ]
-        if mids:
-            salary.append(
-                {
-                    "level": LEVEL_NAMES.get(lvl, "не вказано в назві"),
-                    "n": len(mids),
-                    "median": round(median(mids)),
-                    "low": round(min(mids)),
-                    "high": round(max(mids)),
-                }
-            )
     salary_cover = {
-        s: (sum(1 for r in rows if r["source"] == s and r["salary"]), sum(1 for r in rows if r["source"] == s))
+        s: (
+            sum(1 for r in rows if r["source"] == s and (r["salary"] or r["salary_uah"])),
+            sum(1 for r in rows if r["source"] == s),
+        )
         for s in SOURCES
     }
     popular = sorted((r for r in dj if r["views"]), key=lambda r: -r["views"])[:10]
@@ -459,7 +477,9 @@ def market(rows):
         "experience": djc("experience", 20, years),
         "english": djc("english", 12, lambda name: ("Немає" not in name, name)),
         "djinni_listings": len(dj),
-        "salary": salary,
+        "salary": [x for x in salary_by_level(groups, "salary") if x["level"] != "усі"],
+        "salary_uah": salary_by_level(groups, "salary_uah"),
+        "deferment": deferment(rows),
         "salary_cover": salary_cover,
         "popular": popular,
         "first_seen": sorted(days.items(), key=lambda kv: kv[0][1]),
@@ -1263,6 +1283,7 @@ SEGMENTS = {
     "source": ("Джерело", lambda g: g["sources"]),
     # only from titles: a role read out of the skills would "differ" in those very skills
     "role": ("Роль (з назви)", lambda g: {ROLE_NAMES[x] for r in g["rows"] for x in r["roles"]}),
+    "deferment": ("Бронювання", lambda g: ["згадано" if any(r["deferment"] for r in g["rows"]) else "не згадано"]),
     "type": ("Тип компанії", lambda g: [COMPANY_TYPES[t]] if (t := group_type(g["rows"])) else []),
     "ai": ("AI у роботі", lambda g: [AI_YES if ai_at_work(g) else "без AI"]),
 }
@@ -1342,6 +1363,7 @@ def vacancies(rows) -> list[dict]:
         g = sorted(g, key=lambda r: _utc(r["first_seen"]))
         first = lambda key, g=g: next((r[key] for r in g if r[key] not in (None, "", "?")), None)
         salary = first("salary") or (None, None)
+        salary_uah = first("salary_uah") or (None, None)
         roles, where = roles_of(info[gid])
         by_demand = defaultdict(list)
         for name, (_cat, parts) in sorted(info[gid]["skills"].items()):
@@ -1359,6 +1381,8 @@ def vacancies(rows) -> list[dict]:
                 "place": first("place"),
                 "remote": any(r["remote"] for r in g),
                 "salary": salary,
+                "salary_uah": salary_uah,
+                "deferment": any(r["deferment"] for r in g),
                 "sources": sorted({r["source"] for r in g}),
                 "listings": len(g),
                 "first_seen": g[0]["first_seen"],

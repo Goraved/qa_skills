@@ -688,6 +688,18 @@ def trends_page():
         fits=fits,
         bands=trends.pay_bands(fits),
         pay=[b for b in balance if b["key"].startswith("qa_") and b["want_low"] and b["low"] and b["high"]],
+        # offered pay against how crowded a vacancy is; the table below the chart has the same figures
+        niches=[
+            {
+                "name": b["name"],
+                "x": round((b["low"] + b["high"]) / 2),
+                "y": b["applications"],
+                "n": b["vacancies"],
+                "main": b["key"].startswith("qa_"),
+            }
+            for b in balance
+            if b["key"] and b["low"] and b["high"] and b["applications"]
+        ],
         djinni=trends.lines(market, {"manual": ("qa_manual", "", rate), "auto": ("qa_automation", "", rate)}, "djinni"),
     )
 
@@ -797,6 +809,7 @@ def vacancies():
     c, _f, rows = scoped()
     q, source = request.args.get("q", "").lower(), request.args.get("source", "")
     level, remote = request.args.get("level", ""), request.args.get("remote") == "1"
+    deferment = request.args.get("deferment") == "1"
     within = request.args.get("age", type=int)  # published in the last N days; a listing without a date never matches
     now, role = datetime.now(UTC), request.args.get("role", "")
     in_role = {gid for gid, g in stats.group_info(rows).items() if role in stats.roles_of(g)[0]} if role else ()
@@ -807,6 +820,7 @@ def vacancies():
         and (not q or q in r["title"].lower() or q in r["company"].lower())
         and (not level or level in [stats.LEVEL_NAMES[x] for x in r["levels"]])
         and (not remote or r["remote"])
+        and (not deferment or r["deferment"])
         and (not role or r["group"] in in_role)
         and (within is None or (r["published"] is not None and stats.age_days(r["published"], now) <= within))
     ]
@@ -827,6 +841,7 @@ def vacancies():
         roles=stats.ROLE_NAMES,
         levels=list(stats.LEVEL_NAMES.values()),
         remote=remote,
+        deferment=deferment,
         asked=stats.skill_table(found)["rows"][:10],
         groups=len({r["group"] for r in found}),
     )

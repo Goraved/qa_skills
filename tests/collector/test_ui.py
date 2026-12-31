@@ -37,6 +37,8 @@ def row(source, ext, group, **kw):
         "last_seen": NOW,
         "qa_like": True,
         "salary": None,
+        "salary_uah": None,
+        "deferment": False,
         "work_format": None,
         "place": None,
         "remote": False,
