@@ -2,6 +2,7 @@
 
 import html
 import re
+from collections import Counter
 from datetime import UTC, datetime
 
 from collector import dedup, storage
@@ -31,6 +32,57 @@ def usd_range(text: str | None):
     lo = int(re.sub(r"\D", "", m.group(1)))
     hi = int(re.sub(r"\D", "", m.group(2))) if m.group(2) else lo
     return (lo, hi) if 100 <= lo <= hi <= 30000 else None
+
+
+# robota.ua states pay in its own fields without a currency. Nothing monthly in hryvnias is below the minimum wage, so
+# smaller figures are some other currency and are not guessed
+UAH_MIN, UAH_MAX = 8000, 500_000
+
+
+def uah_range(low, high, single):
+    """robota.ua salaryFrom/salaryTo, else salary -> (low, high) hryvnias a month; None when absent or not hryvnias."""
+    found = [int(float(v)) for v in (low, high) if v and float(v) > 0]
+    if not found and single and float(single) > 0:
+        found = [int(float(single))]
+    return (min(found), max(found)) if found and UAH_MIN <= min(found) and max(found) <= UAH_MAX else None
+
+
+_DEFERMENT = re.compile(
+    r"бронюванн\w*|бронюємо|брониров\w+|відстрочк\w+|отсрочк\w+"
+    r"|(?:reservation|deferment|deferral|exemption) from (?:military )?(?:mobili[sz]ation|service)"
+    r"|(?:military|mobili[sz]ation) (?:reservation|deferment|deferral|exemption)",
+    re.IGNORECASE,
+)
+# the same word for tickets and rooms, in the text of a company that sells them
+_BOOKS_BEFORE = re.compile(r"(?:сервіс|платформ|систем|онлайн|функціонал|модул|flow)\w*[\s\-–—]+$", re.IGNORECASE)
+_BOOKS_AFTER = re.compile(
+    r"^[\s\-–—]+(?:квитк|готел|житл|номер|столик|переговор|послуг|місць|авто|тур|зустріч|поїзд|билет|отел)",
+    re.IGNORECASE,
+)
+_REFUSED_BEFORE = re.compile(r"(?:\bбез|\bне надаємо|\bнемає)\s+$", re.IGNORECASE)
+_REFUSED_AFTER = re.compile(r"^\s+(?:не (?:надається|передбачен|пропону)|відсутн)", re.IGNORECASE)
+
+
+def deferment(text: str) -> bool:
+    """Whether the vacancy offers deferment from mobilisation. No mention is not a statement that there is none."""
+    for m in _DEFERMENT.finditer(text):
+        before, after = text[max(0, m.start() - 30) : m.start()], text[m.end() : m.end() + 30]
+        if not any(rx.search(before) for rx in (_BOOKS_BEFORE, _REFUSED_BEFORE)) and not any(
+            rx.search(after) for rx in (_BOOKS_AFTER, _REFUSED_AFTER)
+        ):
+            return True
+    return False
+
+
+def display_names(names) -> dict[str, str]:
+    """One spelling per company: sources write 'Ajax Systems' and 'ajax-systems'. The written-out, commonest one wins."""
+    best: dict[str, tuple] = {}
+    counts = Counter(names)
+    for name, n in counts.items():
+        if key := dedup.company_key(name):
+            rank = (name != name.lower(), " " in name, n, name)
+            best[key] = max(best.get(key, rank), rank)
+    return {name: best[key][3] for name in counts if (key := dedup.company_key(name))}
 
 
 # robota.ua names cities in Russian
@@ -166,9 +218,10 @@ def load(conn) -> dict:
         )
     }
     robota = {
-        e: (city, agency)
-        for e, city, agency in conn.execute(
-            "select distinct on (external_id) external_id, payload->>'cityName', payload->>'isAgency' "
+        e: (city, agency, uah_range(low, high, single))
+        for e, city, agency, low, high, single in conn.execute(
+            "select distinct on (external_id) external_id, payload->>'cityName', payload->>'isAgency', "
+            "payload->>'salaryFrom', payload->>'salaryTo', payload->>'salary' "
             "from listing_details where source = 'robota' order by external_id, fetched_at desc"
         )
     }
@@ -187,6 +240,7 @@ def load(conn) -> dict:
         )
     } - {None}
     full = texts(conn)
+    spelling = display_names(dedup.canonical_name(f.company_name or f.company) or "?" for f in facts.values())
     published, source_date, now = {}, {}, datetime.now(UTC)
     rows = []
     for s, e, title, url, first, last, pub, raw_date, added in conn.execute(
@@ -202,8 +256,9 @@ def load(conn) -> dict:
         views, apps, window, level, payload, observed = obs.get((s, e), (None,) * 6)
         payload = payload or {}
         sk = skills.get((s, e), {})
-        city, agency = robota.get(e, (None, None)) if s == "robota" else (None, None)
+        city, agency, uah = robota.get(e, (None, None, None)) if s == "robota" else (None, None, None)
         company = dedup.canonical_name(f.company_name or f.company) or "?"
+        company = spelling.get(company, company)
         place = payload.get("city") or payload.get("location") or _CITIES.get(city, city)
         # what the source states in its own field stays apart from what is only read out of the text
         text = full.get((s, e), "")
@@ -236,6 +291,8 @@ def load(conn) -> dict:
                 and not DUMMY_TITLE.search(title or "")
                 and (len(sk) >= 2 or (analysed.get((s, e)) == "snippet" and bool(STRONG_QA_TITLE.search(title or "")))),
                 "salary": usd_range(title) or usd_range(payload.get("salary_raw")),
+                "salary_uah": uah,
+                "deferment": deferment(f"{title}. {text}"),
                 "place": place or None,
                 "remote": is_remote(payload.get("work_format"), place, title),
                 "work_format": payload.get("work_format"),

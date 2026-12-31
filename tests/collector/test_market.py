@@ -17,11 +17,22 @@ def dou_page(points, category="", **filters):
         options = "".join(f'<option value="{v}"{" selected" if v == chosen else ""}>x</option>' for v in values)
         return f'<select name="{name}">{options}</select>'
 
-    body = "".join(
-        f"{{'date': '{m}', 'vacancies': {v}, 'vacancies_email': {e}, 'feedbacks': {f}}}," for m, v, e, f in points
+    rows, dots = [], []
+    for name, vacancies, on_site, applications in points:
+        short, year = name.split()
+        number = ("Sep", "Oct", "Nov").index(short) + 9
+        rows.append(f"20{year}-{number:02d},{vacancies}")
+        if on_site:
+            ratio = applications / on_site
+            tip = f"{('вересень', 'жовтень', 'листопад')[number - 9]} 20{year}&#10;відгуків на вакансію: {ratio:.0f}"
+            dots.append(f'<div class="point" style="--at:0%;--y:{ratio / 150 * 100:.2f}%" data-tip="{tip}"></div>')
+    chart = (
+        '<div aria-label="Відгуків на вакансію"><div class="mark" style="bottom:0%"><span>0</span></div>'
+        '<div class="mark" style="bottom:100%"><span>150</span></div>' + "".join(dots) + "</div>"
     )
     others = "".join(select(k, v, ["", v]) for k, v in filters.items())
-    return select("category", category, ["", "QA", "Front%20End"]) + others + f"<script>[{body}]</script>"
+    csv = "<!-- CSV:\n" + "\n".join(rows) + "\n-->"
+    return select("category", category, ["", "QA", "Front%20End"]) + others + chart + csv
 
 
 def djinni_page(category):
@@ -39,11 +50,15 @@ def test_dou_month_and_applications_only_over_vacancies_answered_on_the_site():
     points = market.parse_dou(dou_page([("Oct 26", 100, 40, 480), ("Nov 26", 90, 0, 0)]))
     assert points == [
         ("vacancies", date(2026, 10, 1), 100),
-        ("applications_per_vacancy", date(2026, 10, 1), 12.0),
         ("vacancies", date(2026, 11, 1), 90),
+        ("applications_per_vacancy", date(2026, 10, 1), 12.0),
     ]
     with pytest.raises(FeedError):
         market.parse_dou("<html></html>")
+    empty = market.parse_dou(dou_page([("Nov 26", 90, 10, 0)]))
+    assert empty == [("vacancies", date(2026, 11, 1), 90)]  # a zero drawn by DOU is a gap, not a ratio
+    with pytest.raises(FeedError, match="tooltip"):  # an axis read wrongly must not be stored
+        market.parse_dou(dou_page([("Nov 26", 90, 10, 100)]).replace("<span>150</span>", "<span>300</span>"))
 
 
 def test_djinni_skips_zeros_and_reads_todays_cards():
@@ -295,3 +310,18 @@ def test_pages_and_files_work_with_the_figures_without_them_and_without_the_tabl
     ui._cache["value"]["market"] = data.market_series(conn)
     assert ui._cache["value"]["market"] == [] and health.check_market(conn) == []
     check()
+
+
+def test_defence_pay_in_hryvnias_deferment_and_company_spelling():
+    assert data.uah_range("25000", "30000", "0") == (25000, 30000)
+    assert data.uah_range(None, "0", "22000") == (22000, 22000)
+    assert data.uah_range("1800", "3000", "0") is None  # no currency is named: small figures are not hryvnias
+    assert data.uah_range(None, None, "0") is None
+    for offered in ("Бронювання з першого дня", "Reservation from mobilization", "надаємо відстрочку"):
+        assert data.deferment(offered), offered
+    for other in ("сервіс бронювання квитків", "система бронювання", "бронювання готелів", "без бронювання",
+                  "Бронювання не надається", "Booking QA"):  # fmt: skip
+        assert not data.deferment(other), other
+    spelled = data.display_names(["ajax-systems", "ajax-systems", "Ajax Systems", "playtech", "?"])
+    assert spelled["ajax-systems"] == spelled["Ajax Systems"] == "Ajax Systems"
+    assert spelled["playtech"] == "playtech" and "?" not in spelled

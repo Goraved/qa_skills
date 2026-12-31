@@ -1,13 +1,13 @@
 {% extends "base.html" %}{% from "_m.html" import bars with context %}
 {% block title %}Зарплати{% endblock title %}
 {% block head %}<h1>Зарплати у вакансіях</h1>
-<p class="lede">Що можна сказати про гроші лише з оголошень: зарплату в доларах читаємо з назви чи картки, тому покриття мале.</p>{% endblock head %}
+<p class="lede">Що можна сказати про гроші лише з оголошень: долари читаємо з назви чи картки, гривні — з полів robota.ua. Покриття мале, і валюти не перераховуються одна в одну.</p>{% endblock head %}
 {% block body %}
 <div class="grid">
 <section class="panel" aria-labelledby="h-c"><h2 id="h-c">Скільки оголошень указують зарплату</h2>
  <div class="tbl-wrap" tabindex="0" role="region" aria-label="Покриття"><table><thead><tr><th scope="col">Джерело</th><th scope="col" class="n">Із зарплатою</th><th scope="col" class="n">Усього</th><th scope="col" class="n">Частка</th></tr></thead>
  <tbody>{% for s, v in m.salary_cover.items() if v[1] %}<tr><td>{{ s }}</td><td class="n">{{ v[0] }}</td><td class="n">{{ v[1] }}</td><td class="n">{{ ((100 * v[0] / v[1])|round(1))|uk }}%</td></tr>{% endfor %}</tbody></table></div>
- <p class="small mut">Djinni показує лише рівень $–$$$$, а зарплата в robota.ua без валюти, тому вони в долари не переводяться.</p></section>
+ <p class="small mut">Djinni показує лише рівень $–$$$$. robota.ua не називає валюту: суми від 8 000 читаємо як гривні, менші пропускаємо.</p></section>
 <section class="panel" aria-labelledby="h-l"><h2 id="h-l">Рівень зарплати в картках Djinni</h2>
 <p class="cap mut small">$ — найнижчий рівень, $$$$ — найвищий; це порядкова шкала сайту, не суми.</p>{{ bars('b-sal', levels, levels|sum(attribute='n'), 'оголошень Djinni з указаним рівнем') }}</section>
 </div>
@@ -16,6 +16,10 @@
 <thead><tr><th scope="col">Рівень</th><th scope="col" class="n">n</th><th scope="col" class="n">Медіана, $</th><th scope="col" class="n">Мін, $</th><th scope="col" class="n">Макс, $</th></tr></thead>
 <tbody>{% for x in m.salary %}<tr><td>{{ x.level }}</td><td class="n">{{ x.n }}</td><td class="n">{{ x.median }}</td><td class="n">{{ x.low }}</td><td class="n">{{ x.high }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty">Розподіл за рівнем не показано: хоча б в одному рівні менше 5 оголошень із зарплатою{% if m.salary %} ({% for x in m.salary %}{{ x.level }} — {{ x.n }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}. Висновки з такої вибірки були б випадковими.</p>{% endif %}
+{% if m.salary_uah %}<h2>robota.ua, гривні на місяць</h2>
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="Вилки в гривнях"><table><caption>Середина вказаної вилки. Склад вакансій на robota.ua інший, ніж на DOU, тож це не та сама робота за інші гроші. Рівні, де менше 5 вакансій, не показано.</caption>
+<thead><tr><th scope="col">Рівень у назві</th><th scope="col" class="n">n</th><th scope="col" class="n">Медіана, грн</th><th scope="col" class="n">Мін, грн</th><th scope="col" class="n">Макс, грн</th></tr></thead>
+<tbody>{% for x in m.salary_uah if x.n >= 5 %}<tr><td>{{ x.level }}</td><td class="n">{{ x.n }}</td><td class="n">{{ x.median|thousands }}</td><td class="n">{{ x.low|thousands }}</td><td class="n">{{ x.high|thousands }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 <h2>Де шукати ринкові зарплати</h2>
 <p>Вакансії показують пропозиції, а не те, що люди реально отримують. Фактичні медіанні зарплати QA щороку публікує DOU за опитуванням фахівців, у доларах після податків:</p>
 <ul>{% for label, url in dou_reports %}<li><a href="{{ url }}" rel="noopener noreferrer" target="_blank">Зарплати тестувальників DOU: {{ label }}</a></li>{% endfor %}<li><a href="https://blog.djinni.co/post/it-job-market-2026" rel="noopener noreferrer" target="_blank">Огляд ринку Djinni за 2026: зарплати найнятих</a></li></ul>

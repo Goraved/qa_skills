@@ -11,6 +11,8 @@
  {% if r.place or r.remote %}<div class="kpi"><dt>Де</dt><dd><span class="num fs-lg">{{ r.place or 'віддалено' }}</span>{% if r.remote and r.place and 'віддален' not in r.place %}<small>можна віддалено</small>{% endif %}</dd></div>{% endif %}
  {% if r.work_format %}<div class="kpi"><dt>Формат</dt><dd><span class="num fs-lg">{{ r.work_format }}</span></dd></div>{% endif %}
  {% if r.salary %}<div class="kpi"><dt>Зарплата</dt><dd><span class="num fs-lg">${{ r.salary[0] }}–{{ r.salary[1] }}</span></dd></div>{% endif %}
+ {% if r.salary_uah %}<div class="kpi"><dt>Зарплата</dt><dd><span class="num fs-lg">{{ r.salary_uah[0]|thousands }}–{{ r.salary_uah[1]|thousands }} грн</span></dd></div>{% endif %}
+ {% if r.deferment %}<div class="kpi"><dt>Бронювання</dt><dd><span class="fs-lg">згадано</span></dd></div>{% endif %}
  {% if r.views is not none %}<div class="kpi"><dt>Перегляди / відгуки</dt><dd><span class="num fs-lg">{{ r.views }} / {{ r.applications }}</span><small>{% if r.window %}відгуки за {{ r.window }} днів{% else %}відгуки за весь час{% endif %}{% if r.per_day is not none %} · {{ r.per_day|uk }} за день{% endif %}</small></dd></div>{% endif %}
 </dl>
 <p class="small mut">{% if r.domain %}Галузь: {{ r.domain }}. {% endif %}{% if r.experience %}Досвід: {{ r.experience }}. {% endif %}{% if r.english %}Англійська: {{ r.english }}.{% endif %}

@@ -205,10 +205,10 @@ FORMATS = (("office", "лише офіс"), ("partly_remote", "гібрид"), (
 
 
 def qa_fit(series) -> list[dict]:
-    """Djinni, manual and automation: who looks for work against what vacancies ask for, by years of experience, format
+    """Djinni, manual, automation and hardware: who looks for work against what vacancies ask for, by years of experience, format
     and pay. Vacancies are the mean of the last three full months, because on one day there are only a few per cut."""
     ix, out = index(series), []
-    for category in ("qa_manual", "qa_automation"):
+    for category in ("qa_manual", "qa_automation", "qa_hardware"):
         # the last day on which every cut was read: a page may fail on any day, and days are not mixed
         read = [ix["djinni", category, f"exp={key}", "candidates_now"].keys() for key, _name in QA_YEARS]
         if not (days := set.intersection(*map(set, read))):

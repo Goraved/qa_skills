@@ -43,6 +43,7 @@ _ALIASES = {
     "STARK (STARK Defence)": "STARK Defence",
     "Eleks": "ELEKS",
     "Ubiquiti Inc.": "Ubiquiti",
+    "thefourthlaw-ai": "The Fourth Law",
 }
 _LEVELS = [
     (0, r"trainee|intern|стаж|інтерн"),
